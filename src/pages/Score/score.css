@@ -16,6 +16,15 @@
   white-space: nowrap;
 }
 
+.score-content td.score-numeric {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.score-empty-cell {
+  color: var(--muted);
+}
+
 .score-content .selection-table .ant-table-wrapper .ant-table-container table>thead>tr>th {
   position: relative;
   border-radius: 6px;
@@ -48,7 +57,44 @@
 
 .score-summary {
   display: grid;
-  gap: 12px;
+  gap: 16px;
+}
+
+.score-metrics {
+  display: grid;
+  gap: 18px;
+}
+
+.score-metrics,
+.score-metric dd {
+  margin: 0;
+}
+
+.score-metric {
+  display: grid;
+  gap: 3px;
+}
+
+.score-summary-scope,
+.score-metric dt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.score-summary-scope {
+  min-height: 18px;
+  transition: color 150ms ease;
+}
+
+.score-summary-scope.is-active {
+  color: var(--text);
+  font-weight: 500;
 }
 
 .score-panel-controls {
@@ -62,18 +108,41 @@
   flex-shrink: 0;
 }
 
-.score-summary>span {
-  color: var(--muted);
-}
-
-.score-summary strong {
-  font-size: 26px;
-  font-weight: 500;
-  margin-bottom: 12px;
+.score-metric strong,
+.score-metric-comparison {
   font-variant-numeric: tabular-nums;
 }
 
+.score-metric-comparison {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 150ms ease, visibility 0s 150ms;
+}
+
+.score-metric-comparison.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 150ms ease, visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .score-summary-scope,
+  .score-metric-comparison,
+  .score-metric-comparison.is-visible {
+    transition: none;
+  }
+}
+
+.score-metric strong {
+  display: block;
+  font-size: var(--font-size-2xl);
+  font-weight: 500;
+  line-height: 1.25;
+}
+
 .score-content {
+  container-type: inline-size;
   min-height: 0;
   display: flex;
   flex: 1;
@@ -82,12 +151,6 @@
 
 .score-content .resource-toolbar {
   flex-shrink: 0;
-}
-.score-content {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
 }
 
 .score-content .selection-table {
@@ -107,9 +170,6 @@
 
 .score-table-region {
   overflow: hidden;
-}
-
-.score-table-region {
   display: flex;
   flex-direction: column;
   flex: 1;

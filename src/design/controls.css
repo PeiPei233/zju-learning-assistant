@@ -5,12 +5,33 @@
 .control-field input:focus-visible { outline: none; }
 .control-field:disabled { opacity: .45; cursor: not-allowed; }
 .action-button:focus-visible, .icon-button:focus-visible, .text-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.resource-row.is-selected:hover { background: var(--selected); }
 .ant-input-prefix, .ant-input-suffix { color: var(--muted); }
+
+:root:not([data-theme="dark"]) .context-panel {
+  --field-bg: #e7e7e2;
+  --field-hover: #dfdfd9;
+}
+
+:root:not([data-theme="dark"]) .context-panel :is(.ant-input-filled, .ant-select-filled, .ant-picker-filled, .ant-segmented) {
+  background-color: var(--field-bg);
+}
+
+:root:not([data-theme="dark"]) .context-panel :is(.ant-input-filled, .ant-select-filled, .ant-picker-filled):hover:not(:focus-within, :disabled, .ant-input-disabled, .ant-select-disabled, .ant-picker-disabled) {
+  background-color: var(--field-hover);
+}
+
+:root:not([data-theme="dark"]) .context-panel .ant-segmented .ant-segmented-item:hover:not(.ant-segmented-item-selected, .ant-segmented-item-disabled)::after {
+  background-color: var(--field-hover);
+}
+
+:root:not([data-theme="dark"]) .context-panel .ant-segmented :is(.ant-segmented-item-selected, .ant-segmented-thumb) {
+  background-color: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
 @media (prefers-reduced-motion: reduce) { .control-field { transition: none; } }
 .controls-preview { height: 100dvh; overflow: auto; padding: 54px 28px 28px; background: var(--canvas); color: var(--text); }
-.controls-preview h1 { font-size: 20px; }
-.controls-preview h2 { font-size: 13px; margin: 0 0 14px; }
+.controls-preview h1 { font-size: var(--font-size-xl); font-weight: 600; }
+.controls-preview h2 { font-size: var(--font-size-lg); font-weight: 600; margin: 0 0 14px; }
 .controls-preview > p { color: var(--muted); }
 .controls-preview > section { padding: 20px 0; border-top: 1px solid var(--line); }
 .control-examples { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
@@ -35,7 +56,7 @@
 
 /* All Select menus share the same app-owned surface, including single and multiple choice. */
 .ant-select-dropdown { padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); box-shadow: 0 8px 28px #0000001a; }
-.ant-select-dropdown .ant-select-item-option { position: relative; min-height: 34px; padding: 7px 32px 7px 10px; border-radius: 6px; color: var(--text); font-size: 13px; line-height: 20px; }
+.ant-select-dropdown .ant-select-item-option { position: relative; min-height: 34px; padding: 7px 32px 7px 10px; border-radius: 6px; color: var(--text); font-size: var(--font-size-base); line-height: 20px; }
 .ant-select-dropdown .ant-select-item-option-selected:not(.ant-select-item-option-disabled) { background: transparent; color: var(--text); font-weight: 400; }
 .ant-select-dropdown .ant-select-item-option-active:not(.ant-select-item-option-disabled) { background: var(--field-hover); }
 .ant-select-dropdown .ant-select-item-option-state { display: none; }
@@ -46,9 +67,9 @@
 .course-range-heading { flex-shrink: 0; }
 .course-range-heading .course-range-trigger { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; justify-content: flex-start; gap: 6px; height: 34px; padding: 0 6px; margin-left: -6px; border: 0; max-width: calc(100% + 6px); transition: background-color 120ms ease; }
 .course-range-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
-.course-range-title { flex-shrink: 0; font-size: 16px; font-weight: 600; line-height: 24px; white-space: nowrap; }
-.course-range-current { font-size: 16px; font-weight: 400; line-height: 24px; color: var(--muted); }
-.course-range-divider { flex-shrink: 0; font-size: 16px; font-weight: 400; line-height: 24px; color: var(--muted); }
+.course-range-title { flex-shrink: 0; font-size: var(--font-size-lg); font-weight: 600; line-height: 24px; white-space: nowrap; }
+.course-range-current { font-size: var(--font-size-lg); font-weight: 400; line-height: 24px; color: var(--muted); }
+.course-range-divider { flex-shrink: 0; font-size: var(--font-size-lg); font-weight: 400; line-height: 24px; color: var(--muted); }
 .course-range-heading .course-range-trigger > .anticon { flex-shrink: 0; font-size: 11px; color: var(--muted); }
 .course-range-heading .course-range-trigger:hover:not(:disabled), .course-range-heading .course-range-trigger[aria-expanded="true"] { background: var(--field-hover); }
 .course-range-menu .ant-dropdown-menu { min-width: 250px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); }
@@ -57,8 +78,8 @@
 .course-range-menu .ant-dropdown-menu-item:hover { background: var(--field-hover); }
 .course-range-option { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .course-range-option > span:first-child { display: flex; flex-direction: column; gap: 3px; }
-.course-range-name { font-size: 13px; line-height: 20px; }
-.course-range-description { font-size: 11px; line-height: 18px; color: var(--muted); }
+.course-range-name { font-size: var(--font-size-base); line-height: 20px; }
+.course-range-description { font-size: var(--font-size-sm); line-height: 18px; color: var(--muted); }
 
 .action-button.secondary-button.resource-filter-button.is-active { background: var(--selected); box-shadow: inset 0 0 0 1px var(--muted); }
 
@@ -87,9 +108,6 @@
   .ant-select-dropdown .ant-select-item-option,
   .course-range-menu .ant-dropdown-menu-item { transition: none; }
 }
-
-.table-filter-panel { width: 260px; padding: 12px; background: var(--canvas); border: 1px solid var(--line); border-radius: 10px; }
-.table-filter-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 
 /* Checked switches mirror primary buttons; unchecked handles stay light. */
 .ant-switch.ant-switch-checked .ant-switch-handle::before { background-color: var(--switch-checked-handle); }

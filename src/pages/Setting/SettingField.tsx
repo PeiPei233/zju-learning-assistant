@@ -1,8 +1,8 @@
 import { useId, type ReactNode } from 'react';
 
 /** Shared layout for short settings and full-width text fields. */
-export default function SettingField({ label, description, htmlFor, stacked = false, action, error, children, className = '' }: {
-  className?: string; label: string; description?: ReactNode; htmlFor?: string; stacked?: boolean;
+export default function SettingField({ label, description, selectableDescription = false, htmlFor, stacked = false, action, error, children, className = '' }: {
+  className?: string; label: string; description?: ReactNode; selectableDescription?: boolean; htmlFor?: string; stacked?: boolean;
   action?: ReactNode; error?: string; children: ReactNode | ((descriptionId: string | undefined) => ReactNode);
 }) {
   const descriptionId = useId();
@@ -10,7 +10,7 @@ export default function SettingField({ label, description, htmlFor, stacked = fa
     <div className="setting-field-heading">
       <div className="setting-field-copy">
         <label htmlFor={htmlFor}>{label}</label>
-        {description && <p id={descriptionId}>{description}</p>}
+        {description && <p id={descriptionId} className={selectableDescription ? 'setting-field-description-selectable' : undefined}>{description}</p>}
       </div>
       {action}
     </div>

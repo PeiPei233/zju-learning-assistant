@@ -45,7 +45,7 @@ export function useAddDownloadTasks() {
           content: '部分课件已在下载列表中。可重新下载，或跳过已有课件，仅添加新课件。',
           okText: '重新下载',
           cancelText: '跳过已有课件',
-          autoFocusButton: 'cancel',
+          focusable: { autoFocusButton: 'cancel' },
           // Only this explicit action adds new tasks; Esc merely dismisses.
           cancelButtonProps: {
             autoInsertSpace: false,

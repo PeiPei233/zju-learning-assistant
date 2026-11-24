@@ -1,0 +1,49 @@
+@property --scroll-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --scroll-affordance-active {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@supports (animation-timeline: scroll()) and (mask: linear-gradient(black, black) no-clip subtract) {
+  /* List and Score pages scroll inside the workspace body. */
+  .workspace-body:has(> .workspace-content > :is(.settings-content, .download-content)) {
+    --scroll-fade-size: 14px;
+  }
+
+  :is(.resource-rows, .score-panel-controls, .desktop-modal:not(.desktop-confirm) .ant-modal-body) {
+    --scroll-fade-size: 12px;
+  }
+
+  :is(
+    .resource-rows,
+    .score-panel-controls,
+    .desktop-modal:not(.desktop-confirm) .ant-modal-body,
+    .workspace-body:has(> .workspace-content > :is(.settings-content, .download-content))
+  ) {
+    scroll-padding-block-start: var(--scroll-fade-size);
+    --scroll-fade-start-band: calc(var(--scroll-fade-start) * var(--scroll-affordance-active));
+    /* Fade only borderless top edges, leaving focus outlines and bordered bottoms crisp. */
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to bottom, black, transparent) top / 100% var(--scroll-fade-start-band) no-repeat no-clip;
+    animation: scroll-fade-in-start linear both, scroll-affordance-active linear;
+    animation-timeline: scroll(self block);
+    animation-range: 0 var(--scroll-fade-size), 0 calc(100% + 1px);
+  }
+}
+
+@keyframes scroll-fade-in-start {
+  to { --scroll-fade-start: var(--scroll-fade-size); }
+}
+
+/* A filled animation can retain its value when filtering or resizing removes overflow.
+   This unfilled track stays active through both endpoints and clears when the timeline goes inactive. */
+@keyframes scroll-affordance-active {
+  from, to { --scroll-affordance-active: 1; }
+}

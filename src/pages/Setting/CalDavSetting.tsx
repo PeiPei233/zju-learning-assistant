@@ -105,9 +105,9 @@ export default function CalDavSetting({ active }: { active: boolean }) {
       const component = key === 'caldav_calendar' ? 'VEVENT' : 'VTODO';
       const choices = calendars?.filter(c => c.components.includes(component));
       const unsupported = choices?.length === 0;
-      const options = choices?.map(c => ({ value: c.url, label: c.name })) ?? (selected ? [{ value: selected, label: connecting ? '正在获取…' : '已选择，展开可更换' }] : []);
-      return <SettingField key={key} label={key === 'caldav_calendar' ? '日历' : '待办列表'} description={unsupported ? `此服务未提供可用的${key === 'caldav_calendar' ? '日历' : '待办列表'}。` : key === 'caldav_calendar' ? '用于导出有截止时间的待办。' : '用于导出全部待办，包括没有截止时间的事项。'}>{descriptionId => <>
-        {error ? <Tooltip title={connecting ? null : `点击重新获取${key === 'caldav_calendar' ? '日历' : '待办列表'}`} trigger={['hover', 'focus']}>
+      const options = choices?.map(c => ({ value: c.url, label: c.name })) ?? (selected ? [{ value: selected, label: connecting ? '正在获取…' : '已选择（点击更换）' }] : []);
+      return <SettingField key={key} label={key === 'caldav_calendar' ? '日历' : '待办列表'} description={unsupported ? `该服务不支持${key === 'caldav_calendar' ? '日历' : '待办列表'}导出。` : key === 'caldav_calendar' ? '用于导出有截止时间的待办。' : '用于导出全部待办，包括没有截止时间的事项。'}>{descriptionId => <>
+        {error ? <Tooltip title={connecting ? null : `点击重新获取${key === 'caldav_calendar' ? '日历' : '待办列表'}`}>
           <Button className="course-filter-retry" disabled={connecting} aria-busy={connecting}
             aria-label={`重新获取${key === 'caldav_calendar' ? '日历' : '待办列表'}`} onClick={() => void connect()} aria-describedby={descriptionId}>
             <span className="course-filter-status">{choices?.find(c => c.url === selected)?.name || (connecting ? '正在获取…' : '加载失败')}</span>

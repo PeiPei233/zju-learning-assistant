@@ -1,9 +1,16 @@
 .todo-actions { gap: 8px; }
-.todo-course-list { height: auto; }
+.todo-list .resource-heading { flex-wrap: wrap; gap: 0 6px; }
+.todo-list .resource-heading h2 { white-space: nowrap; }
+@container (max-width: 360px) {
+  .todo-actions .action-button { padding-inline: 7px; }
+}
 .resource-list-compact .resource-row.todo-course { grid-template-columns: minmax(0, 1fr) auto; }
+.todo-course.is-selected .resource-name { font-weight: 500; }
 .resource-row.todo-row { grid-template-columns: minmax(0, 1fr) auto; }
 .todo-group { margin: 0 0 16px; }
-.todo-group h3 { width: 100cqw; padding: 6px 10px; margin: 0; font-size: 11px; font-weight: 400; color: var(--muted); }
+.todo-group h3 { width: 100cqw; padding: 6px 10px; margin: 0; font-size: var(--font-size-sm); font-weight: 400; color: var(--muted); }
 .todo-deadline { text-align: right; }
 .todo-deadline > span { display: block; margin-top: 3px; }
+.todo-group.is-overdue h3 { color: var(--status-error); font-weight: 500; }
+.todo-group.is-overdue .todo-deadline { color: var(--status-error); }
 .todo-list .resource-empty { width: 100cqw; overflow-wrap: anywhere; padding: 20px; }

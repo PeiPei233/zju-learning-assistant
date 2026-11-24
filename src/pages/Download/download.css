@@ -1,22 +1,8 @@
-.download-task-detail {
-  -webkit-user-select: text;
-  user-select: text;
-}
-
 .download-batch-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
-}
-
-.download-content .ant-list-item {
-  padding-block: 18px;
-  gap: 16px;
-}
-
-.download-content .ant-list-item-meta {
-  min-width: 0;
 }
 
 .download-task {
@@ -83,17 +69,24 @@
   white-space: nowrap;
 }
 
+.download-task.is-canceled .download-task-name {
+  color: var(--muted);
+}
+
 .download-task-detail {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
   margin-top: 6px;
   overflow-wrap: anywhere;
 }
 
 .download-task-detail.is-error {
+  -webkit-user-select: text;
+  user-select: text;
   color: var(--status-error);
 }
 
@@ -108,27 +101,27 @@
   flex-shrink: 0;
 }
 
-.download-empty {
-  text-align: center;
-  padding: 64px 0;
-  color: var(--muted);
-}
-
-@media (max-width: 850px) {
+@container (max-width: 480px) {
   .download-task {
     flex-wrap: wrap;
     gap: 10px;
   }
 
+  .download-task-content {
+    flex-basis: 100%;
+  }
+
   .download-task-actions {
     margin-left: 31px;
   }
+
+  .download-task-actions:empty {
+    display: none;
+  }
 }
 
-.download-batch-actions {
-  gap: 8px;
-}
 .download-content {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -136,6 +129,8 @@
 }
 
 .download-empty {
+  text-align: center;
+  color: var(--muted);
   flex: 1;
   display: grid;
   place-items: center;

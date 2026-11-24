@@ -1,4 +1,4 @@
-/* Preserve the existing stacks while keeping their definitions in one place. */
+/* The font-size scale is generated from Ant Design defaults in theme.ts. */
 :root {
   --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI';
   --font-fallback: Roboto, 'Helvetica Neue', Arial;

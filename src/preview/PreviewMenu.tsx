@@ -5,7 +5,7 @@ export default function PreviewMenu({ navigation = false }: { navigation?: boole
   const params = new URLSearchParams(window.location.search);
   const loginScenario = navigation ? 'session-main' : ['success', 'error'].includes(params.get('autoLogin') ?? '') ? `autoLogin-${params.get('autoLogin')}` : 'session-login';
   if (!isPreview) return null;
-  return <Tooltip title="切换预览场景" trigger={['hover', 'focus']}><Dropdown placement={navigation ? 'topRight' : 'bottomRight'} trigger={['click']} menu={{
+  return <Tooltip title="切换预览场景"><Dropdown placement={navigation ? 'topRight' : 'bottomRight'} trigger={['click']} menu={{
     selectable: true,
     selectedKeys: [`failure-${params.get('failure') || 'none'}`, loginScenario, params.get('evaluation') === 'pending' ? 'pending' : 'normal', params.get('update') === 'none' ? 'update-none' : 'update-available', `theme-${params.get('theme') || 'system'}`, `todos-${params.get('todos') || 'normal'}`, `scores-${params.get('scoreCount') || '6'}`],
     style: { maxHeight: 'min(440px, 60dvh)', overflowY: 'auto' },

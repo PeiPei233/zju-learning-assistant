@@ -23,7 +23,7 @@ html body {
   --status-accent: #5478b8;
   --control-height: 34px;
   --control-radius: 6px;
-  --control-font-size: 13px;
+  --control-font-size: var(--font-size-base);
   --control-icon-size: 15px;
   --canvas: #fff;
   --panel: #f4f4f1;
@@ -31,7 +31,9 @@ html body {
   --line: #e6e6e1;
   --text: #292927;
   --muted: #64645e;
-  --selected: #efefeb;
+  --canvas-row-selected: #efefeb;
+  --panel-row-hover: #edede9;
+  --panel-row-selected: #e7e7e2;
   --hover: #f5f5f1;
   --navigation-rail-width: 52px;
   --sidebar-toggle-size: 28px;
@@ -61,7 +63,7 @@ html body {
 
 body {
   color: var(--text);
-  font: 13px var(--font-body);
+  font: var(--font-size-base)/1.5 var(--font-body);
   -webkit-user-select: none;
   user-select: none;
 }
@@ -72,13 +74,9 @@ textarea,
 .ant-notification-notice-description,
 .ant-modal-confirm-content,
 .version-modal .ant-modal-body,
-.setting-field-copy p,
+.setting-field-description-selectable,
 .setting-field-error,
-.resource-empty p,
-.resource-hint,
-.llm-test-result,
-.resource-row,
-.selection-table .ant-table-cell {
+.selection-table .ant-table-tbody .ant-table-cell {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -151,7 +149,7 @@ input:focus-visible {
   color: var(--text);
   padding: 3px 6px;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 20px;
   cursor: pointer;
 }
@@ -170,10 +168,10 @@ input:focus-visible {
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   height: var(--control-height);
   flex-shrink: 0;
-  padding: 0 11px;
+  padding: 0 14px;
   white-space: nowrap;
   line-height: 20px;
   border: 1px solid transparent;
@@ -254,20 +252,19 @@ a:hover .status-badge .ant-badge-count {
   color: var(--status-accent);
 }
 
-.status-badge .ant-badge-dot {
-  width: 6px;
-  height: 6px;
-}
-
 .status-badge .ant-badge-count {
-  font-size: 10px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
+.status-badge .ant-badge-count.ant-badge-multiple-words {
+  inset-inline-end: 1px;
+  padding-inline: 4px;
+}
+
 .muted {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--font-size-sm);
 }
 
 .course-filter-retry.ant-btn {
@@ -303,7 +300,7 @@ a:hover .status-badge .ant-badge-count {
   white-space: nowrap;
 }
 
-.course-filters {
+.panel-controls.course-filters {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
@@ -313,9 +310,9 @@ a:hover .status-badge .ant-badge-count {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
-  padding: 4px 0 12px;
-  font-size: 11px;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: var(--font-size-sm);
   color: var(--muted);
 }
 
@@ -323,9 +320,7 @@ a:hover .status-badge .ant-badge-count {
   margin-right: auto;
   display: flex;
   align-items: center;
-  min-height: 20px;
-  font-size: 11px;
-  line-height: 20px;
+  font-size: var(--font-size-sm);
 }
 
 .selection-table .ant-table {
@@ -334,7 +329,7 @@ a:hover .status-badge .ant-badge-count {
 
 .selection-table .ant-table-thead>tr>th {
   background: transparent;
-  font-size: 11px;
+  font-size: var(--font-size-sm);
   font-weight: 400;
   color: var(--muted);
 }
@@ -345,7 +340,7 @@ a:hover .status-badge .ant-badge-count {
 
 .selection-table .ant-table-tbody>tr.selected-row>td,
 .selection-table .ant-table-tbody>tr.selected-row:hover>td {
-  background: var(--selected);
+  background: var(--canvas-row-selected);
 }
 
 .selection-table .ant-table-tbody>tr>td {
@@ -383,7 +378,9 @@ a:hover .status-badge .ant-badge-count {
   --line: #30302e;
   --text: #e4e4df;
   --muted: #a2a29c;
-  --selected: #2b2b29;
+  --canvas-row-selected: #2b2b29;
+  --panel-row-hover: #282827;
+  --panel-row-selected: #30302e;
   --hover: #242423;
 }
 
@@ -459,13 +456,6 @@ a:hover .status-badge .ant-badge-count {
   font-size: var(--control-icon-size);
 }
 
-.selection-toolbar {
-  padding-top: 0;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding-bottom: 0;
-}
-
 .selection-table .ant-table-wrapper .ant-table-thead>tr>th:first-child,
 .selection-table .ant-table-wrapper .ant-table-tbody>tr>td:first-child {
   padding-left: 12px;
@@ -514,7 +504,7 @@ a:hover .status-badge .ant-badge-count {
   gap: 12px;
   padding: 20px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   line-height: 20px;
 }
 
@@ -546,7 +536,6 @@ a:hover .status-badge .ant-badge-count {
   flex-direction: row;
   justify-content: flex-start;
   gap: 6px;
-  font-size: 11px;
 }
 
 .fetch-state-inline>.anticon {
@@ -580,7 +569,7 @@ a:hover .status-badge .ant-badge-count {
   padding: 4px 6px;
   cursor: pointer;
   font: inherit;
-  font-size: 10px;
+  font-size: var(--font-size-sm);
 }
 
 .preview-scenario:hover {

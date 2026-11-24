@@ -1,3 +1,4 @@
+import { TOOLTIP_DELAY_LONG } from '../design/theme';
 import { useState, type ButtonHTMLAttributes, type MouseEvent } from 'react';
 import { Tooltip } from 'antd';
 
@@ -10,7 +11,7 @@ export default function OpenActionButton({ hint = '打开文件', ...props }: Bu
     const rect = event.currentTarget.getBoundingClientRect();
     setOffset([event.clientX - rect.left + 12, event.clientY - rect.bottom + 16]);
   };
-  return <Tooltip title={showOpenHint && !props.disabled ? hint : null} placement="bottomLeft" align={{ offset }} arrow={false} mouseEnterDelay={0.8} trigger={['hover', 'focus']}>
+  return <Tooltip title={showOpenHint && !props.disabled ? hint : null} placement="bottomLeft" align={{ offset }} arrow={false} mouseEnterDelay={TOOLTIP_DELAY_LONG}>
     <button {...props} onMouseEnter={measure} onMouseMove={measure}
       onFocus={() => { setShowOpenHint(true); setOffset([0, 8]); }} />
   </Tooltip>;

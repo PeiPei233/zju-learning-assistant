@@ -135,7 +135,7 @@ function App() {
         onCancel={() => { if (update.stage !== 'installing') setOpenVersionModal(false); }}
         closable={update.stage !== 'installing'}
         keyboard={update.stage !== 'installing'}
-        maskClosable={update.stage !== 'installing'}
+        mask={{ closable: update.stage !== 'installing' }}
         footer={update.stage === 'downloading' ? <div className="version-download" role="status">
           <div className="version-download-copy">
             <div className="version-download-label">
@@ -151,7 +151,7 @@ function App() {
             {update.stage === 'checking' ? <LoadingOutlined spin /> : <ReloadOutlined />}检查更新
           </ActionButton> : <>
             {latestVersionData.prepare_error && <ActionButton variant="primary" disabled={updateBusy} onClick={() => void update.check(true)}>
-              {update.stage === 'checking' ? <LoadingOutlined spin /> : <ReloadOutlined />}重新尝试
+              {update.stage === 'checking' ? <LoadingOutlined spin /> : <ReloadOutlined />}重试
             </ActionButton>}
             {latestVersionData.can_install && <ActionButton variant="primary" disabled={updateBusy}
               onClick={() => void (update.stage === 'ready' ? update.install() : update.download())}>

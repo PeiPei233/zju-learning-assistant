@@ -10,9 +10,9 @@ import FileTypeIcon from '../../components/FileTypeIcon';
 import ActionButton from '../../components/ActionButton';
 import Workspace from '../../components/Workspace';
 import React, { useState, useRef, useEffect } from 'react'
-import { Input, Segmented, DatePicker, Dropdown } from 'antd';
+import { Input, Segmented, DatePicker, Dropdown, Tooltip } from 'antd';
 import { invoke } from '../../bridge'
-import { ReloadOutlined, DownloadOutlined, SearchOutlined, DownOutlined } from '@ant-design/icons';
+import { ReloadOutlined, DownloadOutlined, SearchOutlined, DownOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import ResourceList from '../../components/ResourceList'
 import dayjs, { Dayjs } from 'dayjs';
 import 'dayjs/locale/zh-cn';
@@ -24,6 +24,7 @@ import { Subject } from '../../model';
 dayjs.locale('zh-cn')
 
 const { RangePicker } = DatePicker;
+const compareText = (a: string, b: string) => a.localeCompare(b, 'zh-CN', { numeric: true });
 
 export default function Classroom() {
 
@@ -45,13 +46,25 @@ export default function Classroom() {
   const [loadingRightSubList, setLoadingRightSubList] = useState(false)
   const [courseLoadFailed, setCourseLoadFailed] = useState(false);
   const [coursewareLoadFailed, setCoursewareLoadFailed] = useState(false);
+  const [allCoursewareResultEmpty, setAllCoursewareResultEmpty] = useState(false);
   const requestInFlight = useRef(false);
   const requestGeneration = useRef(0);
+  const stepTimer = useRef<ReturnType<typeof setTimeout>>();
+  const clearStepTimer = () => {
+    clearTimeout(stepTimer.current);
+    stepTimer.current = undefined;
+  };
   useEffect(() => () => {
+    clearStepTimer();
     requestGeneration.current += 1;
     requestInFlight.current = false;
   }, []);
   const loadingConditions = !ready || loadingLeftSubList || loadingRightSubList;
+  const coursewareEmptyText = selectedCourseRange === 'my'
+    ? '当前范围内暂无课件，可调整范围后重新获取'
+    : allCoursewareResultEmpty
+      ? '所选课程暂无课件，可调整课程后重新获取'
+      : '在左侧搜索并选择课程后，点击“获取课件”';
   const [hasSearchedCourses, setHasSearchedCourses] = useState(false)
   const requestedRange = useRef('');
   const [searchCourseName, setSearchCourseName] = useState('')
@@ -61,6 +74,8 @@ export default function Classroom() {
   const [dayRange, setDayRange] = useState<[Dayjs, Dayjs]>([dayjs(), dayjs()])
   const [weekValue, setWeekValue] = useState<Dayjs>(dayjs())
   const [monthValue, setMonthValue] = useState<Dayjs>(dayjs())
+  const prevLabel = selectedDateMethod === 'week' ? '上周' : '上个月';
+  const nextLabel = selectedDateMethod === 'week' ? '下周' : '下个月';
 
   const selectDateMethodOptions = [
     { label: '日', value: 'day' },
@@ -74,7 +89,8 @@ export default function Classroom() {
   ]
 
   const changeDateMethod = (value: 'day' | 'week' | 'month') => {
-    if (!ready || requestInFlight.current) return;
+    if (!ready) return;
+    clearStepTimer();
     setSelectedDateMethod(value)
     setDayRange([dayjs(), dayjs()]); setWeekValue(dayjs()); setMonthValue(dayjs());
     if (value === 'day') {
@@ -87,12 +103,13 @@ export default function Classroom() {
       startAt.current = dayjs().startOf('month').format('YYYY-MM-DD')
       endAt.current = dayjs().endOf('month').format('YYYY-MM-DD')
     }
-    updateMySubList()
+    updateMySubList(true)
   }
 
-  const changeDateRange = (value: any) => {
-    if (!ready || requestInFlight.current) return;
+  const changeDateRange = (value: any, debounce = false) => {
+    if (!ready) return;
     if (!value || (Array.isArray(value) && (!value[0] || !value[1]))) return;
+    clearStepTimer();
     if (selectedDateMethod === 'day') {
       setDayRange(value)
       startAt.current = value[0].format('YYYY-MM-DD')
@@ -106,11 +123,37 @@ export default function Classroom() {
       startAt.current = value.startOf('month').format('YYYY-MM-DD')
       endAt.current = value.endOf('month').format('YYYY-MM-DD')
     }
-    updateMySubList()
+    if (debounce) {
+      requestGeneration.current += 1;
+      requestInFlight.current = false;
+      const range = JSON.stringify([startAt.current, endAt.current]);
+      if (requestedRange.current !== range) {
+        setRightSubList([]);
+        setSelectedRightKeys([]);
+        requestedRange.current = range;
+      }
+      setCoursewareLoadFailed(false);
+      setAllCoursewareResultEmpty(false);
+      setLoadingRightSubList(true);
+      stepTimer.current = setTimeout(() => {
+        stepTimer.current = undefined;
+        updateMySubList(true);
+      }, 300);
+      return;
+    }
+    updateMySubList(true)
   }
 
-  const updateMySubList = () => {
-    if (!ready || requestInFlight.current) return;
+  const stepDateRange = (delta: -1 | 1) => {
+    if (!ready || selectedDateMethod === 'day') return;
+    const value = selectedDateMethod === 'week' ? weekValue : monthValue;
+    changeDateRange(value.add(delta, selectedDateMethod), true);
+  }
+
+  const updateMySubList = (supersede = false) => {
+    if (!ready || (!supersede && requestInFlight.current)) return;
+    clearStepTimer();
+    if (supersede) requestGeneration.current += 1;
     requestInFlight.current = true;
     const run = requestGeneration.current;
     const range = JSON.stringify([startAt.current, endAt.current]);
@@ -120,6 +163,7 @@ export default function Classroom() {
       requestedRange.current = range;
     }
     setCoursewareLoadFailed(false);
+    setAllCoursewareResultEmpty(false);
     setLoadingRightSubList(true)
     invoke<Subject[]>('get_range_subs', { startAt: startAt.current, endAt: endAt.current }).then((res) => {
       if (run !== requestGeneration.current) return;
@@ -153,11 +197,13 @@ export default function Classroom() {
     const run = requestGeneration.current;
     const course_ids = subs.map((item) => item.course_id)
     setCoursewareLoadFailed(false);
+    setAllCoursewareResultEmpty(false);
     setLoadingRightSubList(true)
     invoke<Subject[]>('get_course_all_sub_ppts', { courseIds: course_ids }).then((res) => {
       if (run !== requestGeneration.current) return;
       notification.destroy('classroom-course-error')
       const subs = res.filter((item) => item.ppt_image_urls.length !== 0)
+      setAllCoursewareResultEmpty(subs.length === 0);
       setRightSubList(subs)
       setSelectedRightKeys(previous => refreshedSelection(previous, subs.map(item => item.sub_id), configRef.current.auto_select_all_courseware))
     }).catch((err) => {
@@ -211,6 +257,7 @@ export default function Classroom() {
       if (run !== requestGeneration.current) return;
       notification.destroy('classroom-search-error')
       setHasSearchedCourses(true)
+      setAllCoursewareResultEmpty(false)
       setLeftSubList(res)
       setSelectedLeftKeys([])
     }).catch((err) => {
@@ -229,7 +276,7 @@ export default function Classroom() {
 
   return <Workspace headerless title="智云课堂" panel={<>
     <PanelHeading className="course-range-heading">
-      <Dropdown disabled={loadingConditions} trigger={['click']} placement="bottomLeft" classNames={{ root: 'course-range-menu' }} menu={{
+      <Dropdown disabled={!ready || loadingLeftSubList} trigger={['click']} placement="bottomLeft" classNames={{ root: 'course-range-menu' }} menu={{
         selectable: true, selectedKeys: [selectedCourseRange],
         items: selectCourseRangeOptions.map(option => ({
           key: option.value, label: <div className="course-range-option">
@@ -239,24 +286,37 @@ export default function Classroom() {
         })),
         onClick: ({ key }) => {
           courseRangeRef.current?.focus();
-          if (requestInFlight.current || key === selectedCourseRange) return;
+          if (loadingLeftSubList || key === selectedCourseRange) return;
+          clearStepTimer();
+          requestGeneration.current += 1;
+          requestInFlight.current = false;
+          setLoadingRightSubList(false);
           setHasSearchedCourses(false);
           setCourseLoadFailed(false);
           setCoursewareLoadFailed(false);
+          setAllCoursewareResultEmpty(false);
           setLeftSubList([]); setSelectedLeftKeys([]); setRightSubList([]); setSelectedRightKeys([]);
-          setSelectedCourseRange(key as 'my' | 'all'); if (key === 'my') updateMySubList();
+          setSelectedCourseRange(key as 'my' | 'all'); if (key === 'my') updateMySubList(true);
         },
       }}>
-        <ActionButton ref={courseRangeRef} disabled={loadingConditions} className="course-range-trigger" aria-label={`智云课堂 · ${selectedCourseRange === 'my' ? '我的课程' : '全部课程'}，切换课程范围`}>
+        <ActionButton ref={courseRangeRef} disabled={!ready || loadingLeftSubList} className="course-range-trigger" aria-label={`智云课堂 · ${selectedCourseRange === 'my' ? '我的课程' : '全部课程'}，切换课程范围`}>
           <span className="course-range-label"><span className="course-range-title">智云课堂</span><span className="course-range-divider" aria-hidden="true">·</span><OverflowText className="course-range-current" text={selectedCourseRange === 'my' ? '我的课程' : '全部课程'} /></span><DownOutlined />
         </ActionButton>
       </Dropdown>
     </PanelHeading>
     <div className="panel-controls">
       {selectedCourseRange === 'my' ? <>
-        <label>日期范围<Segmented disabled={loadingConditions} block options={selectDateMethodOptions} value={selectedDateMethod} onChange={v => changeDateMethod(v as 'day' | 'week' | 'month')} /></label>
-        {selectedDateMethod === 'day' ? <RangePicker allowClear={false} value={dayRange} onChange={changeDateRange} disabled={loadingConditions} /> :
-          <DatePicker allowClear={false} value={selectedDateMethod === 'week' ? weekValue : monthValue} picker={selectedDateMethod} onChange={changeDateRange} disabled={loadingConditions} />}
+        <label>日期范围<Segmented disabled={!ready} block options={selectDateMethodOptions} value={selectedDateMethod} onChange={v => changeDateMethod(v as 'day' | 'week' | 'month')} /></label>
+        {selectedDateMethod === 'day' ? <RangePicker allowClear={false} value={dayRange} onChange={value => changeDateRange(value)} disabled={!ready} /> :
+          <div className="date-stepper">
+            <Tooltip title={prevLabel}>
+              <ActionButton variant="secondary" iconOnly disabled={!ready} aria-label={prevLabel} onClick={() => stepDateRange(-1)}><LeftOutlined aria-hidden="true" /></ActionButton>
+            </Tooltip>
+            <DatePicker allowClear={false} value={selectedDateMethod === 'week' ? weekValue : monthValue} picker={selectedDateMethod} onChange={value => changeDateRange(value)} disabled={!ready} />
+            <Tooltip title={nextLabel}>
+              <ActionButton variant="secondary" iconOnly disabled={!ready} aria-label={nextLabel} onClick={() => stepDateRange(1)}><RightOutlined aria-hidden="true" /></ActionButton>
+            </Tooltip>
+          </div>}
       </> : <>
         <Input disabled={loadingConditions} aria-label="课程名称" placeholder="课程名称" value={searchCourseName} onChange={e => setSearchCourseName(e.target.value)} onPressEnter={searchCourse} />
         <Input disabled={loadingConditions} aria-label="教师名称" placeholder="教师名称" value={searchTeacherName} onChange={e => setSearchTeacherName(e.target.value)} onPressEnter={searchCourse} />
@@ -265,20 +325,28 @@ export default function Classroom() {
     </div>
     {selectedCourseRange === 'all' && <div className="panel-list"><ResourceList<Subject> compact fieldFilters emptyIcon={<PlatformIcon platform="classroom" />} emptyText={hasSearchedCourses ? '未找到课程，请调整课程名称或教师后重试' : '输入课程名称或教师，搜索全部课程'} searchPlaceholder="筛选搜索结果…" title="课程" items={leftSubList} itemKey={item => item.course_id}
       emptyContent={courseLoadFailed && !leftSubList.length ? <FetchState label="重新搜索课程" onRetry={searchCourse} /> : undefined}
-      selectedKeys={selectedLeftKeys} onSelectionChange={setSelectedLeftKeys} loading={loadingLeftSubList}
+      selectedKeys={selectedLeftKeys} onSelectionChange={keys => {
+        setSelectedLeftKeys(keys);
+        setAllCoursewareResultEmpty(false);
+      }} loading={loadingLeftSubList}
       fields={[{ label: '课程', value: item => item.course_name }, { label: '教师', value: item => item.lecturer_name }, { label: '时间', value: item => item.sub_name }]}
       renderItem={item => ({ title: item.course_name, titleField: '课程', subtitle: [{ text: item.lecturer_name, field: '教师' }, { text: item.sub_name, field: '时间' }] })} /></div>}
     <div className="panel-bottom"><p>下载格式 · {toPdf ? 'PDF' : '图片'}</p><p>字幕与 AI 处理选项可在设置中调整。</p></div>
   </>}
     footer={<><span>已选 {selectedRightKeys.length} 个课件 <span className="muted">· {rightSubList.filter(item => selectedRightKeys.includes(item.sub_id)).reduce((sum, item) => sum + item.ppt_image_urls.length, 0)} 页</span></span>
-      <div className="footer-actions"><button className="text-button" onClick={() => setSelectedRightKeys([])} disabled={!ready || loadingRightSubList || !selectedRightKeys.length}>取消选择</button><ActionButton variant="primary" onClick={downloadSubsPPT} disabled={!ready || loadingRightSubList || !selectedRightKeys.length}><DownloadOutlined />下载所选课件</ActionButton></div></>}>
-    {!ready ? <ConfigReadState icon={<PlatformIcon platform="classroom" />} /> : <ResourceList<Subject> actions={<ActionButton variant="secondary" onClick={selectedCourseRange === 'my' ? updateMySubList : updateAllSubList} disabled={loadingConditions} aria-busy={loadingRightSubList}><ReloadOutlined spin={loadingRightSubList} />{loadingRightSubList ? '正在获取' : '获取课件'}</ActionButton>} title="课堂课件" items={rightSubList} itemKey={item => item.sub_id} selectedKeys={selectedRightKeys} onSelectionChange={setSelectedRightKeys}
-      emptyContent={coursewareLoadFailed && !rightSubList.length ? <FetchState label="重新获取课件" onRetry={selectedCourseRange === 'my' ? updateMySubList : updateAllSubList} /> : undefined}
+      <ActionButton variant="primary" onClick={downloadSubsPPT} disabled={!ready || loadingRightSubList || !selectedRightKeys.length}><DownloadOutlined />下载所选课件</ActionButton></>}>
+    {!ready ? <ConfigReadState icon={<PlatformIcon platform="classroom" />} /> : <ResourceList<Subject> actions={<ActionButton variant="secondary" onClick={selectedCourseRange === 'my' ? () => updateMySubList() : updateAllSubList} disabled={loadingConditions} aria-busy={loadingRightSubList}><ReloadOutlined spin={loadingRightSubList} />{loadingRightSubList ? '正在获取' : '获取课件'}</ActionButton>} title="课堂课件" items={rightSubList} itemKey={item => item.sub_id} selectedKeys={selectedRightKeys} onSelectionChange={setSelectedRightKeys}
+      emptyContent={coursewareLoadFailed && !rightSubList.length ? <FetchState label="重新获取课件" onRetry={selectedCourseRange === 'my' ? () => updateMySubList() : updateAllSubList} /> : undefined}
       loading={loadingRightSubList} fields={[{ label: '课程', value: item => item.course_name }, { label: '时间', value: item => item.sub_name }, { label: '教师', value: item => item.lecturer_name }]}
-      sorts={[{ label: '课程升序', compare: (a, b) => a.course_name.localeCompare(b.course_name) }, { label: '课程降序', compare: (a, b) => b.course_name.localeCompare(a.course_name) },
-      { label: '时间升序', compare: (a, b) => a.sub_name.localeCompare(b.sub_name) }, { label: '时间降序', compare: (a, b) => b.sub_name.localeCompare(a.sub_name) },
-      { label: '页数升序', compare: (a, b) => a.ppt_image_urls.length - b.ppt_image_urls.length }, { label: '页数降序', compare: (a, b) => b.ppt_image_urls.length - a.ppt_image_urls.length }]}
+      sorts={[
+        { label: '课程升序', compare: (a, b) => compareText(a.course_name, b.course_name) || compareText(a.sub_name, b.sub_name) },
+        { label: '课程降序', compare: (a, b) => compareText(b.course_name, a.course_name) || compareText(a.sub_name, b.sub_name) },
+        { label: '时间升序', compare: (a, b) => compareText(a.sub_name, b.sub_name) || compareText(a.course_name, b.course_name) },
+        { label: '时间降序', compare: (a, b) => compareText(b.sub_name, a.sub_name) || compareText(a.course_name, b.course_name) },
+        { label: '页数升序', compare: (a, b) => (a.ppt_image_urls.length - b.ppt_image_urls.length) || compareText(a.course_name, b.course_name) || compareText(a.sub_name, b.sub_name) },
+        { label: '页数降序', compare: (a, b) => (b.ppt_image_urls.length - a.ppt_image_urls.length) || compareText(a.course_name, b.course_name) || compareText(a.sub_name, b.sub_name) },
+      ]}
       renderItem={item => ({ title: item.course_name, titleField: '课程', subtitle: [{ text: item.sub_name, field: '时间' }, { text: item.lecturer_name, field: '教师' }], icon: <FileTypeIcon name={item.course_name} extension={toPdf ? 'pdf' : 'png'} />, meta: `${item.ppt_image_urls.length} 页` })}
-      emptyIcon={<PlatformIcon platform="classroom" />} emptyText="当前范围内暂无课件，可调整范围后重新获取" />}
+      emptyIcon={<PlatformIcon platform="classroom" />} emptyText={coursewareEmptyText} />}
   </Workspace>
 }

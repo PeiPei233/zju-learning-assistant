@@ -4,7 +4,7 @@ import './pages/Setting/setting.css';
 import { NotificationProvider } from './context/NotificationContext';
 import './design/notifications.css';
 import './pages/Login/login.css';
-import { createControlTheme } from './design/theme';
+import { createControlTheme, TOOLTIP_DELAY } from './design/theme';
 import './design/controls.css';
 import { useEffect, useLayoutEffect, useState, lazy, Suspense } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -22,6 +22,7 @@ import './pages/Download/download.css'
 import './pages/Score/score.css'
 import './components/WindowChrome.css'
 import './design/scrollbars.css'
+import './design/scroll-affordance.css'
 import './components/ResourceList.css'
 import './pages/Todo/todo.css'
 import type { Config } from './model';
@@ -116,6 +117,7 @@ export function Main() {
       locale={zhCN}
       variant="filled"
       theme={controls.theme}
+      tooltip={{ mouseEnterDelay: TOOLTIP_DELAY, trigger: ['hover', 'focus'] }}
     >
       <style>{controls.css}</style>
       <AntApp notification={{ placement: 'topRight', top: Math.max(12, 56 - nativeHeaderHeight), stack: { threshold: 3 }, duration: 6, pauseOnHover: true }}>

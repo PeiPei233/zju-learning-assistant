@@ -1,3 +1,4 @@
+import { TOOLTIP_DELAY } from '../design/theme';
 import { useContext, useEffect, useState, useRef } from 'react';
 import { Tooltip } from 'antd';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -40,7 +41,7 @@ export default function WindowChrome({ navigation = false, overlay = false }: { 
       if (!payload.visible) hideNativeTooltip();
       else tooltipTimer.current = setTimeout(() => {
         if (!disposed) setNativeTooltip({ open: true, x: payload.x, bottom: payload.bottom });
-      }, 100);
+      }, TOOLTIP_DELAY * 1000);
     });
     const blur = getCurrentWindow().onFocusChanged(({ payload }) => { if (!payload) hideNativeTooltip(); });
     return () => {
@@ -124,7 +125,7 @@ export default function WindowChrome({ navigation = false, overlay = false }: { 
       perform(() => event.detail === 2 ? getCurrentWindow().toggleMaximize() : getCurrentWindow().startDragging());
     }} data-window-drag>
     {isMacDesktop && <div className="traffic-light-space" data-tauri-drag-region />}
-    {navigation && <Tooltip title={collapsed ? '展开侧栏' : '收起侧栏'} trigger={['hover', 'focus']}><button className="icon-button" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} aria-expanded={!collapsed} onClick={toggle}>
+    {navigation && <Tooltip title={collapsed ? '展开侧栏' : '收起侧栏'}><button className="icon-button" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} aria-expanded={!collapsed} onClick={toggle}>
       <PanelIcon collapsed={collapsed && !peek} />
     </button></Tooltip>}
     <div className="window-drag-space" data-tauri-drag-region={isMacDesktop || undefined} data-window-drag />

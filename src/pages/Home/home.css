@@ -61,6 +61,6 @@
 }
 
 .preview-rail-button {
-  font-size: 11px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }

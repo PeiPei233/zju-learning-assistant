@@ -83,10 +83,16 @@ export default function Todo({ items, loading, exporting, error, configError, la
       <div className="resource-toolbar">
         <div className="resource-heading"><h2>待办列表</h2><span>{activeCourse || normalized ? `${visible.length} / ${items.length}` : items.length}</span></div>
         <Input className="resource-search" aria-label="搜索待办或课程" placeholder="搜索待办或课程…" prefix={<SearchOutlined />} disabled={busy} value={query} onChange={event => setQuery(event.target.value)}
-          suffix={query ? <Tooltip title="清除搜索" trigger={['hover', 'focus']}><button className="icon-button" aria-label="清除搜索" disabled={busy} onClick={() => setQuery('')}><CloseOutlined /></button></Tooltip> : null} />
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || !query || busy) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setQuery('');
+          }}
+          suffix={query ? <Tooltip title="清除搜索"><button className="icon-button" aria-label="清除搜索" disabled={busy} onClick={() => setQuery('')}><CloseOutlined /></button></Tooltip> : null} />
         <div className="resource-toolbar-actions todo-actions">
           <ActionButton variant="secondary" disabled={busy} aria-busy={loading} onClick={() => void refresh(true)}><ReloadOutlined spin={loading} />{loading ? '正在刷新' : '立即刷新'}</ActionButton>
-          <Tooltip title="日历和 iCalendar 文件仅包含有截止时间的待办；待办事项包含全部当前结果" trigger={['hover', 'focus']}><Dropdown trigger={['click']} disabled={exportDisabled} menu={{ items: exportMenu, onClick: ({ key }) => handleExport(key) }}>
+          <Tooltip title="日历和 iCalendar 文件仅包含有截止时间的待办；待办事项包含全部当前结果"><Dropdown trigger={['click']} disabled={exportDisabled} menu={{ items: exportMenu, onClick: ({ key }) => handleExport(key) }}>
             <ActionButton aria-label="导出当前结果" variant="secondary" disabled={exportDisabled} aria-busy={exporting}>{exporting ? <LoadingOutlined spin /> : <DownloadOutlined />}导出当前结果</ActionButton>
           </Dropdown></Tooltip>
         </div>
@@ -96,7 +102,7 @@ export default function Todo({ items, loading, exporting, error, configError, la
       <div className="resource-rows">
         {loading && !items.length ? <FetchState label="正在获取待办…" /> : !visible.length ? <EmptyState icon={normalized || activeCourse ? <SearchOutlined /> : <UnorderedListOutlined />} action={configError ? <button className="text-button" onClick={() => void refresh(true)}>重试读取设置</button> : error ? <button className="text-button" onClick={() => void refresh(true)}>重试</button> : (normalized || activeCourse) ? <button className="text-button" onClick={() => { setQuery(''); setCourse(null); }}>清除筛选</button> : undefined}>
           {configError ? `读取设置失败：${configError}` : error ? `获取待办失败：${error}` : items.length ? '没有匹配的结果' : '暂无待办事项'}
-        </EmptyState> : groupTodos(visible, today).map(group => <section key={group.label} className="todo-group" aria-label={group.label}>
+        </EmptyState> : groupTodos(visible, today).map(group => <section key={group.label} className={`todo-group${group.label === '已截止' ? ' is-overdue' : ''}`} aria-label={group.label}>
           <h3>{group.label}</h3>
           {group.items.map(item => {
             const due = todoDeadline(item);

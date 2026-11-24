@@ -1,19 +1,42 @@
 import { theme, type ThemeConfig } from 'antd';
 
-export const controlMetrics = { height: 34, radius: 6, font: 13, icon: 15 };
+export const controlMetrics = { height: 34, radius: 6, icon: 15 };
+// Ant Design tooltip delays are specified in seconds.
+export const TOOLTIP_DELAY = 0.4;
+// Full-row actions need more time to distinguish browsing from intentional hover.
+export const TOOLTIP_DELAY_LONG = 0.8;
+
+const { fontSizeSM, fontSize, fontSizeLG, fontSizeXL, fontSizeHeading3 } = theme.getDesignToken();
 
 export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: string } {
   const colors = dark
     ? { field: '#292928', hover: '#333331', text: '#e4e4df', muted: '#a2a29c', selected: '#383835', focus: '#a7a79f', line: '#3b3b37', error: '#e8958e', primary: '#c5c5c0', canvas: '#191919' }
     : { field: '#efefec', hover: '#e7e7e2', text: '#292927', muted: '#64645e', selected: '#e2e2dc', focus: '#71716a', line: '#d7d7d0', error: '#b13e36', primary: '#454540', canvas: '#ffffff' };
+  // Keep the dark CSS button fill distinct from the navigation rail.
+  const selected = dark ? '#2b2b29' : colors.selected;
   const fieldTokens = {
     colorFillTertiary: colors.field, colorFillSecondary: colors.hover, colorBorder: 'transparent',
     hoverBg: colors.hover, activeBg: colors.field,
     hoverBorderColor: 'transparent', activeBorderColor: colors.focus,
-    activeShadow: `0 0 0 1px ${colors.focus}`, paddingInline: 10, inputFontSize: controlMetrics.font,
+    activeShadow: `0 0 0 1px ${colors.focus}`, paddingInline: 10,
   };
   return {
-    css: `:root { --switch-checked-handle: ${colors.canvas}; --status-error: ${colors.error}; --field-bg: ${colors.field}; --field-hover: ${colors.hover}; --focus: ${colors.focus}; --selected: ${colors.selected}; --control-height: ${controlMetrics.height}px; --control-radius: ${controlMetrics.radius}px; --control-font-size: ${controlMetrics.font}px; --control-icon-size: ${controlMetrics.icon}px; }`,
+    css: `:root {
+      --switch-checked-handle: ${colors.canvas};
+      --status-error: ${colors.error};
+      --field-bg: ${colors.field};
+      --field-hover: ${colors.hover};
+      --focus: ${colors.focus};
+      --selected: ${selected};
+      --control-height: ${controlMetrics.height}px;
+      --control-radius: ${controlMetrics.radius}px;
+      --control-icon-size: ${controlMetrics.icon}px;
+      --font-size-sm: ${fontSizeSM}px;
+      --font-size-base: ${fontSize}px;
+      --font-size-lg: ${fontSizeLG}px;
+      --font-size-xl: ${fontSizeXL}px;
+      --font-size-2xl: ${fontSizeHeading3}px;
+    }`,
     theme: {
       algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
       token: {
@@ -23,7 +46,7 @@ export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: st
         colorFillTertiary: colors.field, colorFillSecondary: colors.hover,
         colorBgContainerDisabled: colors.field, controlItemBgActive: colors.selected,
         controlOutline: colors.focus, controlOutlineWidth: 1,
-        borderRadius: controlMetrics.radius, fontSize: controlMetrics.font,
+        borderRadius: controlMetrics.radius,
         controlHeight: controlMetrics.height, controlHeightSM: 28,
         fontFamily: 'var(--font-controls)',
       },
@@ -32,7 +55,7 @@ export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: st
         Select: {
           ...fieldTokens, selectorBg: colors.field, activeOutlineColor: colors.focus,
           optionSelectedBg: colors.selected, optionActiveBg: colors.hover, optionSelectedColor: colors.text,
-          optionSelectedFontWeight: 500, optionFontSize: controlMetrics.font, optionHeight: controlMetrics.height,
+          optionSelectedFontWeight: 500, optionHeight: controlMetrics.height,
           multipleItemBg: colors.selected, multipleItemBorderColor: 'transparent'
         },
         Segmented: { trackBg: colors.field, itemSelectedBg: colors.selected, itemColor: colors.muted, itemSelectedColor: colors.text, itemHoverBg: colors.hover },

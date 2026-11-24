@@ -19,6 +19,7 @@ export interface ResourceListProps<T> {
   onSelectionChange: (keys: React.Key[]) => void;
   title: string;
   actions?: React.ReactNode;
+  hint?: React.ReactNode;
   fields: Field<T>[];
   sorts?: Sort<T>[];
   compact?: boolean;
@@ -32,7 +33,7 @@ export interface ResourceListProps<T> {
 }
 
 /** App-owned list UI. Filtering never discards selection outside the visible results. */
-export default function ResourceList<T>({ items, itemKey, selectedKeys, onSelectionChange, title, fields, sorts = [], compact = false, fieldFilters = !compact, searchPlaceholder, loading = false, emptyText = '暂无内容', emptyContent, emptyIcon = <FileOutlined />, renderItem, actions }: ResourceListProps<T>) {
+export default function ResourceList<T>({ items, itemKey, selectedKeys, onSelectionChange, title, fields, sorts = [], compact = false, fieldFilters = !compact, searchPlaceholder, loading = false, emptyText = '暂无内容', emptyContent, emptyIcon = <FileOutlined />, renderItem, actions, hint }: ResourceListProps<T>) {
   const [query, setQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersId = useId();
@@ -61,19 +62,46 @@ export default function ResourceList<T>({ items, itemKey, selectedKeys, onSelect
       {!compact && <div className="resource-heading"><h2>{title}</h2><span>{normalized || filterCount ? `${visible.length} / ${items.length}` : items.length}</span></div>}
       <Input disabled={loading} className="resource-search" aria-label={`搜索${title}`} prefix={<SearchOutlined aria-hidden="true" />}
         placeholder={searchPlaceholder ?? (compact ? '搜索课程' : '搜索文件、课程…')} value={query} onChange={e => setQuery(e.target.value)}
-        suffix={query ? <Tooltip title="清除搜索" trigger={['hover', 'focus']}><button disabled={loading} className="icon-button" aria-label="清除搜索" onClick={() => setQuery('')}><CloseOutlined /></button></Tooltip> : null} />
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || !query || loading) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setQuery('');
+        }}
+        suffix={query ? <Tooltip title="清除搜索"><button disabled={loading} className="icon-button" aria-label="清除搜索" onClick={() => setQuery('')}><CloseOutlined /></button></Tooltip> : null} />
       {!compact && sorts.length > 0 && <Select disabled={loading} className="resource-sort" aria-label={`${title}排序`} value={sortIndex}
         onChange={setSortIndex} popupMatchSelectWidth={false}
         options={[{ value: -1, label: '默认顺序' }, ...sorts.map((sort, index) => ({ value: index, label: sort.label }))]} />}
-      {fieldFilters && fields.length > 1 && <Tooltip title="按字段筛选" trigger={['hover', 'focus']}><ActionButton disabled={loading} variant="secondary" iconOnly className={`resource-filter-button ${filterCount ? 'is-active' : ''}`} aria-label="按字段筛选" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(!filtersOpen)}><FilterOutlined /></ActionButton></Tooltip>}
+      {fieldFilters && fields.length > 1 && <Tooltip title="按字段筛选"><ActionButton disabled={loading} variant="secondary" iconOnly className={`resource-filter-button ${filterCount ? 'is-active' : ''}`} aria-label="按字段筛选" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(!filtersOpen)}><FilterOutlined /></ActionButton></Tooltip>}
       {actions && <div className="resource-toolbar-actions">{actions}</div>}
     </div>
     {fieldFilters && fields.length > 1 && <div id={filtersId} className={`resource-filters-motion${filtersOpen ? ' is-open' : ''}`} aria-hidden={!filtersOpen} ref={node => { if (node) node.inert = !filtersOpen || loading; }}>
-      <div className="resource-filters-clip"><div className="resource-filters">{fields.map(field => <label key={field.label}>{field.label}<Input disabled={loading} value={filters[field.label] || ''} onChange={e => setFilters({ ...filters, [field.label]: e.target.value })} placeholder={`筛选${field.label}`} /></label>)}<button disabled={loading} className="text-button" onClick={() => setFilters({})}>重置筛选</button></div></div>
+      <div className="resource-filters-clip">
+        <div className="resource-filters">
+          <div className="resource-filters-header">
+            <span className="resource-filters-title">{filterCount ? `按字段筛选 · ${filterCount} 项` : '按字段筛选'}</span>
+            <button type="button" disabled={loading || !filterCount} className="text-button" onClick={() => setFilters({})}>重置筛选</button>
+          </div>
+          <div className="resource-filters-fields">
+            {fields.map(field => <label key={field.label}>
+              {field.label}
+              <Input disabled={loading} value={filters[field.label] || ''} placeholder={`筛选${field.label}`}
+                onChange={event => setFilters({ ...filters, [field.label]: event.target.value })}
+                onKeyDown={event => {
+                  if (event.key !== 'Escape' || !filters[field.label] || loading) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setFilters({ ...filters, [field.label]: '' });
+                }} />
+            </label>)}
+          </div>
+        </div>
+      </div>
     </div>}
-    <div className="resource-selection">{loading && visible.length > 0 ? <FetchState inline label={compact ? "正在更新课程" : "正在更新…"} /> : <span>{compact ? `已选 ${selectedKeys.length} 门` : '点击行选择 · Shift 连选'}</span>}
+    <div className="resource-selection">{loading && visible.length > 0 ? <FetchState inline label={compact ? "正在更新课程…" : "正在更新…"} /> : <span>{compact ? `已选 ${selectedKeys.length} 门` : '点击勾选 · Shift 连选'}</span>}
       <SelectionActions selectedKeys={selectedKeys} visibleKeys={visible.map(itemKey)} onChange={onSelectionChange} disabled={loading} label={compact ? '全选' : '全选当前结果'} />
     </div>
+    {hint && <p className="resource-hint" role="status">{hint}</p>}
     <div className="resource-rows" key={`${query}|${JSON.stringify(filters)}|${sortIndex}`}>
       {loading && !visible.length && <FetchState label={compact ? "正在获取课程…" : `正在获取${title}…`} />}
       {!loading && !visible.length && (emptyContent ?? <EmptyState icon={items.length ? <SearchOutlined aria-hidden="true" /> : emptyIcon} action={(query || filterCount > 0) && <button className="text-button" onClick={() => { setQuery(''); setFilters({}); }}>清除筛选</button>}>{items.length ? '没有匹配的结果' : emptyText}</EmptyState>)}

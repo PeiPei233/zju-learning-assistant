@@ -50,7 +50,7 @@ export default function Workspace({ title, panel, children, actions, footer, hea
       {panel}
     </aside>
     {!collapsed && setWidth && <Tooltip ref={resizeTipRef} title="拖动调整宽度，双击恢复默认" placement="right" arrow={false}
-      align={{ offset: [8, resizeTipOffset] }} open={resizing ? false : undefined} mouseEnterDelay={0.5} trigger={['hover', 'focus']}><div className="panel-resizer" role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical"
+      align={{ offset: [8, resizeTipOffset] }} open={resizing ? false : undefined}><div className="panel-resizer" role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical"
         aria-valuemin={200} aria-valuemax={maximum} aria-valuenow={panelWidth} tabIndex={0}
         onPointerDown={event => {
           if (event.button !== 0) return;

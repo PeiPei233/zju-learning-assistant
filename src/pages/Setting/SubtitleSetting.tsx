@@ -11,6 +11,7 @@ export default function SubtitleSetting() {
   const locked = useDelayedBusy(isSaving());
   const { notification } = useDesktopApp();
   const subtitleLanguages = Array.isArray(config.subtitle_language) ? config.subtitle_language : ['zh'];
+  const subtitleFormat = config.subtitle_format || 'srt';
 
   return (
     <div className="settings-inline subtitle-settings">
@@ -18,7 +19,7 @@ export default function SubtitleSetting() {
         <SettingField label="文件格式">
           <Segmented disabled={locked}
             aria-label="字幕文件格式"
-            value={config.subtitle_format || 'srt'}
+            value={subtitleFormat}
             options={[{ label: 'SRT', value: 'srt' }, { label: 'Markdown', value: 'md' }, { label: 'TXT', value: 'txt' }]}
             onChange={value => updateConfigField('subtitle_format', value)}
           />
@@ -43,10 +44,10 @@ export default function SubtitleSetting() {
           />
         </SettingField>
 
-        <SettingField label="包含时间戳" description={config.subtitle_format === 'srt' ? "SRT 格式必须包含时间戳" : undefined}>{descriptionId => <>
+        <SettingField label="包含时间戳" description="在每段字幕前保留时间节点，SRT 格式固定开启。">{descriptionId => <>
           <SettingSwitch aria-label="包含时间戳" field="subtitle_with_timestamps"
-            checked={config.subtitle_format === 'srt' ? true : config.subtitle_with_timestamps}
-            disabled={locked || config.subtitle_format === 'srt'}
+            checked={subtitleFormat === 'srt' ? true : config.subtitle_with_timestamps}
+            disabled={locked || subtitleFormat === 'srt'}
             onChange={(checked) => updateConfigField('subtitle_with_timestamps', checked)} aria-describedby={descriptionId}
           />
         </>}</SettingField>

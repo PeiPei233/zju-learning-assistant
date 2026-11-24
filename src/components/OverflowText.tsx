@@ -16,7 +16,7 @@ export default function OverflowText({ text, className, children, id }: { text: 
     if (ref.current) observer.observe(ref.current);
     return () => observer.disconnect();
   }, [text]);
-  return <Tooltip title={truncated ? text : null} placement="topLeft" arrow={false} mouseEnterDelay={0.4}>
+  return <Tooltip title={truncated ? text : null} placement="topLeft" arrow={false}>
     <span id={id} ref={ref} className={`overflow-text ${className || ''}`} onMouseEnter={measure}>{children ?? text}</span>
   </Tooltip>;
 }

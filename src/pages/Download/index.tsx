@@ -11,8 +11,15 @@ import { Progress } from 'antd';
 import OpenActionButton from '../../components/OpenActionButton';
 import { LoadingOutlined, FolderOpenOutlined, ReloadOutlined, CloseCircleOutlined, CloseOutlined, ClearOutlined, DownloadOutlined } from '@ant-design/icons';
 import { ClassroomTask, DownloadManager, Task } from '../../downloadManager';
+import { bytesToSize } from '../../utils';
 
 const statusLabels: Record<string, string> = { pending: '等待中', downloading: '下载中', writing: '写入中', done: '已完成', failed: '失败', canceling: '正在取消…', canceled: '已取消' };
+
+function completedScale(item: Task) {
+  if (item instanceof ClassroomTask) return item.totalSize > 0 ? `${item.totalSize} 页` : '';
+  const size = item.totalSize > 0 ? item.totalSize : item.downloadedSize;
+  return size > 0 ? bytesToSize(size) : '';
+}
 
 interface DownloadProps {
   taskList: Task[];
@@ -47,7 +54,8 @@ export default function Download({ taskList, downloadManager }: DownloadProps) {
         <div className="download-task-list" role="list" aria-label={currentFilter.label}>
           {taskList.filter(currentFilter.match).map(item => {
             const Content = item.status === 'done' ? OpenActionButton : 'div';
-            return <div className="download-task" role="listitem" key={item.id}>
+            const scale = item.status === 'done' ? completedScale(item) : '';
+            return <div className={`download-task${item.status === 'canceled' ? ' is-canceled' : ''}`} role="listitem" key={item.id}>
               <Content className={`download-task-content ${item.status === 'done' ? 'download-task-open' : ''}`}
                 type={item.status === 'done' ? 'button' : undefined}
                 aria-label={item.status === 'done' ? `打开文件 ${item.name}` : undefined}
@@ -58,7 +66,7 @@ export default function Download({ taskList, downloadManager }: DownloadProps) {
                   <span className={`download-task-detail ${item.status === 'failed' ? 'is-error' : ''}`}>
                     <span className="download-status">{item.status === 'canceling' || item.status === 'writing' || (item.status === 'downloading' && item.totalSize <= 0)
                       ? <><LoadingOutlined spin /> {['writing', 'canceling'].includes(item.status) ? item.getDescription() : (item.msg || (item.downloadedSize > 0 ? item.getDescription() : '正在准备下载'))}</>
-                      : (statusLabels[item.status] || item.status)}</span>
+                      : (statusLabels[item.status] || item.status)}{scale && ` · ${scale}`}</span>
                     {item.getDescription() !== statusLabels[item.status] && item.status !== 'done' && item.status !== 'writing' && item.status !== 'canceling' && !(item.status === 'downloading' && item.totalSize <= 0) && <span>{item.getDescription()}</span>}
                   </span>
                   {item.status === 'downloading' && item.totalSize > 0 && <Progress size="small" percent={Math.floor(item.progress * 100)} status="active" />}

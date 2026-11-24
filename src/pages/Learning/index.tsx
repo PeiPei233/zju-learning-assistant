@@ -20,6 +20,8 @@ import { useAddDownloadTasks } from '../../hooks/useAddDownloadTasks';
 
 type CourseInfo = 'courses' | 'years' | 'semesters';
 
+const compareText = (a: string, b: string) => a.localeCompare(b, 'zh-CN', { numeric: true });
+
 interface Semester {
   id: number;
   name: string;
@@ -164,7 +166,7 @@ export default function Learning({
   };
 
   const retryControl = (kind: 'years' | 'semesters', selectedName?: string) => <Tooltip
-    title={loading[kind] ? null : `点击重新获取${kind === 'years' ? '学年' : '学期'}`} trigger={['hover', 'focus']}>
+    title={loading[kind] ? null : `点击重新获取${kind === 'years' ? '学年' : '学期'}`}>
     <Button className="course-filter-retry" disabled={loading[kind]} aria-busy={loading[kind]}
       aria-label={`重新获取${kind === 'years' ? '学年' : '学期'}`} onClick={() => void loadCourses(kind)}>
       <span className="course-filter-status">{selectedName || (loading[kind] ? '正在获取…' : '加载失败')}</span>
@@ -192,12 +194,19 @@ export default function Learning({
       <p>最后同步 · {lastSync || '未同步'}</p></div>
   </>}
     footer={<><span>已选 {selectedUploadKeys.length} 个文件 <span className="muted">· {bytesToSize(uploadList.filter(item => selectedUploadKeys.includes(item.reference_id)).reduce((sum, item) => sum + item.size, 0))}</span></span>
-      <div className="footer-actions"><button className="text-button" onClick={() => setSelectedUploadKeys([])} disabled={!ready || loadingUploadList || !selectedUploadKeys.length}>取消选择</button><ActionButton variant="primary" onClick={downloadUploads} disabled={!ready || loadingUploadList || !selectedUploadKeys.length}><DownloadOutlined />下载所选课件</ActionButton></div></>}>
-    {syncing && autoDownload && uploadList.length > 0 && <p className="muted">已按设置跳过 {uploadList.length} 个文件，可手动选择下载。</p>}
+      <ActionButton variant="primary" onClick={downloadUploads} disabled={!ready || loadingUploadList || !selectedUploadKeys.length}><DownloadOutlined />下载所选课件</ActionButton></>}>
     {!ready ? <ConfigReadState icon={<PlatformIcon platform="learning" />} /> : <ResourceList actions={<ActionButton variant="secondary" onClick={updateUploadList} disabled={!ready || loadingUploadList} aria-busy={loadingUploadList}><ReloadOutlined spin={loadingUploadList} />{loadingUploadList ? (syncing ? '正在同步' : '正在获取') : (syncing ? '立即同步' : '获取课件')}</ActionButton>} title="文件列表" items={uploadsWithDetails} itemKey={item => item.reference_id}
+      hint={syncing && autoDownload && uploadList.length > 0 ? `已按排除规则跳过 ${uploadList.length} 个文件，仍可手动勾选下载。` : undefined}
       selectedKeys={selectedUploadKeys} onSelectionChange={setSelectedUploadKeys} loading={loadingUploadList}
       fields={[{ label: '文件名', value: item => item.file_name }, { label: '课程', value: item => item.course_name }, { label: '教师', value: item => item.teachers }, { label: '学期', value: item => item.term }]}
-      sorts={[{ label: '大小升序', compare: (a, b) => a.size - b.size }, { label: '大小降序', compare: (a, b) => b.size - a.size }]}
+      sorts={[
+        { label: '名称升序', compare: (a, b) => compareText(a.file_name, b.file_name) || compareText(a.course_name, b.course_name) },
+        { label: '名称降序', compare: (a, b) => compareText(b.file_name, a.file_name) || compareText(a.course_name, b.course_name) },
+        { label: '课程升序', compare: (a, b) => compareText(a.course_name, b.course_name) || compareText(a.file_name, b.file_name) },
+        { label: '课程降序', compare: (a, b) => compareText(b.course_name, a.course_name) || compareText(a.file_name, b.file_name) },
+        { label: '大小升序', compare: (a, b) => (a.size - b.size) || compareText(a.file_name, b.file_name) },
+        { label: '大小降序', compare: (a, b) => (b.size - a.size) || compareText(a.file_name, b.file_name) },
+      ]}
       renderItem={item => ({ title: item.file_name, titleField: '文件名', subtitle: [{ text: item.course_name, field: '课程' }, { text: item.teachers, field: '教师' }, { text: item.term, field: '学期' }], icon: <FileTypeIcon name={item.file_name} />, meta: bytesToSize(item.size) })}
       emptyIcon={<PlatformIcon platform="learning" />} emptyText={syncing ? '暂无新的课件' : '选择课程后，点击“获取课件”'} />}
   </Workspace>
