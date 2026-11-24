@@ -1,6 +1,7 @@
 import { TOOLTIP_DELAY } from '../design/theme';
 import { useContext, useEffect, useState, useRef } from 'react';
 import { Tooltip } from 'antd';
+import ActionTooltip from './ActionTooltip';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -125,9 +126,9 @@ export default function WindowChrome({ navigation = false, overlay = false }: { 
       perform(() => event.detail === 2 ? getCurrentWindow().toggleMaximize() : getCurrentWindow().startDragging());
     }} data-window-drag>
     {isMacDesktop && <div className="traffic-light-space" data-tauri-drag-region />}
-    {navigation && <Tooltip title={collapsed ? '展开侧栏' : '收起侧栏'}><button className="icon-button" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} aria-expanded={!collapsed} onClick={toggle}>
+    {navigation && <ActionTooltip title={collapsed ? '展开侧栏' : '收起侧栏'}><button className="icon-button" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} aria-expanded={!collapsed} onClick={toggle}>
       <PanelIcon collapsed={collapsed && !peek} />
-    </button></Tooltip>}
+    </button></ActionTooltip>}
     <div className="window-drag-space" data-tauri-drag-region={isMacDesktop || undefined} data-window-drag />
 
     {hasNativeWindowsControls && !fullscreen && <div className="native-window-controls-space" aria-hidden="true" />}

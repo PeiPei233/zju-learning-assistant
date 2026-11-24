@@ -7,8 +7,9 @@ import FetchState from '../../components/FetchState';
 import ActionButton from '../../components/ActionButton';
 import Workspace from '../../components/Workspace';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { CloseOutlined, ReloadOutlined, FileSearchOutlined, SearchOutlined } from '@ant-design/icons';
-import { Input, Tooltip } from 'antd';
+import { BarChartOutlined, CloseOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { Input } from 'antd';
+import ActionTooltip from '../../components/ActionTooltip';
 import type { InputRef } from 'antd';
 import SearchTable from '../../components/SearchTable'
 import dayjs from 'dayjs';
@@ -132,9 +133,9 @@ export default function Score({
   const emptyContent = loading
     ? <FetchState label="正在获取成绩…" />
     : configError
-      ? <EmptyState icon={<FileSearchOutlined />} action={<button type="button" className="text-button" onClick={handleSync}>重试读取设置</button>}>读取设置失败：{configError}</EmptyState>
+      ? <EmptyState icon={<BarChartOutlined />} action={<button type="button" className="text-button" onClick={handleSync}>重试读取设置</button>}>读取设置失败：{configError}</EmptyState>
       : <EmptyState
-        icon={score.length ? <SearchOutlined aria-hidden="true" /> : <FileSearchOutlined aria-hidden="true" />}
+        icon={score.length ? <SearchOutlined aria-hidden="true" /> : <BarChartOutlined aria-hidden="true" />}
         action={searching && <button type="button" className="text-button" onClick={clearSearch}>清除筛选</button>}>
         {score.length ? '没有匹配的结果' : '暂无成绩，可点击“立即刷新”重新获取'}
       </EmptyState>;
@@ -174,9 +175,9 @@ export default function Score({
             event.stopPropagation();
             setQuery('');
           }}
-          suffix={query ? <Tooltip title="清除搜索">
+          suffix={query ? <ActionTooltip title="清除搜索">
             <button type="button" className="icon-button" aria-label="清除搜索" disabled={loading} onClick={clearSearch}><CloseOutlined aria-hidden="true" /></button>
-          </Tooltip> : null} />
+          </ActionTooltip> : null} />
         <div className="resource-toolbar-actions"><ActionButton variant="secondary" aria-busy={loading} disabled={loading} onClick={handleSync}><ReloadOutlined spin={loading} />{loading ? '正在刷新' : '立即刷新'}</ActionButton></div>
       </div>
       <div className="score-table-region" aria-busy={loading}>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Select, Tooltip } from 'antd';
+import { Button, Input, Select } from 'antd';
+import ActionTooltip from '../../components/ActionTooltip';
 import { LoadingOutlined, ReloadOutlined } from '@ant-design/icons';
 import { invoke } from '../../bridge';
 import { useConfig } from '../../context/ConfigContext';
@@ -107,13 +108,13 @@ export default function CalDavSetting({ active }: { active: boolean }) {
       const unsupported = choices?.length === 0;
       const options = choices?.map(c => ({ value: c.url, label: c.name })) ?? (selected ? [{ value: selected, label: connecting ? '正在获取…' : '已选择（点击更换）' }] : []);
       return <SettingField key={key} label={key === 'caldav_calendar' ? '日历' : '待办列表'} description={unsupported ? `该服务不支持${key === 'caldav_calendar' ? '日历' : '待办列表'}导出。` : key === 'caldav_calendar' ? '用于导出有截止时间的待办。' : '用于导出全部待办，包括没有截止时间的事项。'}>{descriptionId => <>
-        {error ? <Tooltip title={connecting ? null : `点击重新获取${key === 'caldav_calendar' ? '日历' : '待办列表'}`}>
+        {error ? <ActionTooltip title={connecting ? null : `点击重新获取${key === 'caldav_calendar' ? '日历' : '待办列表'}`}>
           <Button className="course-filter-retry" disabled={connecting} aria-busy={connecting}
             aria-label={`重新获取${key === 'caldav_calendar' ? '日历' : '待办列表'}`} onClick={() => void connect()} aria-describedby={descriptionId}>
             <span className="course-filter-status">{choices?.find(c => c.url === selected)?.name || (connecting ? '正在获取…' : '加载失败')}</span>
             {connecting ? <LoadingOutlined spin aria-hidden="true" /> : <ReloadOutlined aria-hidden="true" />}
           </Button>
-        </Tooltip> : <Select classNames={{ popup: { root: 'caldav-select-popup' } }} aria-label={`CalDAV ${key === 'caldav_calendar' ? '日历' : '待办列表'}`} disabled={connecting || savingSettings || credentialsPending || !draft.caldav_server.trim() || !draft.caldav_username.trim() || !draft.caldav_password} loading={connecting} allowClear={!connecting} placeholder="请选择导出位置" open={openList === key && !connecting && (calendars !== null || !!error)} onOpenChange={open => {
+        </ActionTooltip> : <Select classNames={{ popup: { root: 'caldav-select-popup' } }} aria-label={`CalDAV ${key === 'caldav_calendar' ? '日历' : '待办列表'}`} disabled={connecting || savingSettings || credentialsPending || !draft.caldav_server.trim() || !draft.caldav_username.trim() || !draft.caldav_password} loading={connecting} allowClear={!connecting} placeholder="请选择导出位置" open={openList === key && !connecting && (calendars !== null || !!error)} onOpenChange={open => {
           setOpenList(open ? key : null);
           if (open && calendars === null) void connect();
         }} onInputKeyDown={event => { if (event.key === 'Escape') setOpenList(null); }} notFoundContent={unsupported ? '暂无可用列表' : '展开以获取列表'} value={selected || undefined} options={options} onChange={value => { if (flight.current || credentialsPending) return; void updateConfigField(key, value || ''); }} aria-describedby={descriptionId} />}

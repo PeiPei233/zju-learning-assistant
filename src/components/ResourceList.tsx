@@ -6,7 +6,8 @@ import SelectionCheck from './SelectionCheck';
 import FetchState from './FetchState';
 import OverflowText from './OverflowText';
 import ActionButton from './ActionButton';
-import { Input, Select, Tooltip } from 'antd';
+import { Input, Select } from 'antd';
+import ActionTooltip from './ActionTooltip';
 import React, { useId, useRef, useState } from 'react';
 import { SearchOutlined, FilterOutlined, FileOutlined, CloseOutlined } from '@ant-design/icons';
 
@@ -68,11 +69,11 @@ export default function ResourceList<T>({ items, itemKey, selectedKeys, onSelect
           event.stopPropagation();
           setQuery('');
         }}
-        suffix={query ? <Tooltip title="清除搜索"><button disabled={loading} className="icon-button" aria-label="清除搜索" onClick={() => setQuery('')}><CloseOutlined /></button></Tooltip> : null} />
+        suffix={query ? <ActionTooltip title="清除搜索"><button disabled={loading} className="icon-button" aria-label="清除搜索" onClick={() => setQuery('')}><CloseOutlined /></button></ActionTooltip> : null} />
       {!compact && sorts.length > 0 && <Select disabled={loading} className="resource-sort" aria-label={`${title}排序`} value={sortIndex}
         onChange={setSortIndex} popupMatchSelectWidth={false}
         options={[{ value: -1, label: '默认顺序' }, ...sorts.map((sort, index) => ({ value: index, label: sort.label }))]} />}
-      {fieldFilters && fields.length > 1 && <Tooltip title="按字段筛选"><ActionButton disabled={loading} variant="secondary" iconOnly className={`resource-filter-button ${filterCount ? 'is-active' : ''}`} aria-label="按字段筛选" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(!filtersOpen)}><FilterOutlined /></ActionButton></Tooltip>}
+      {fieldFilters && fields.length > 1 && <ActionTooltip title="按字段筛选"><ActionButton disabled={loading} variant="secondary" iconOnly className={`resource-filter-button ${filterCount ? 'is-active' : ''}`} aria-label="按字段筛选" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(!filtersOpen)}><FilterOutlined /></ActionButton></ActionTooltip>}
       {actions && <div className="resource-toolbar-actions">{actions}</div>}
     </div>
     {fieldFilters && fields.length > 1 && <div id={filtersId} className={`resource-filters-motion${filtersOpen ? ' is-open' : ''}`} aria-hidden={!filtersOpen} ref={node => { if (node) node.inert = !filtersOpen || loading; }}>

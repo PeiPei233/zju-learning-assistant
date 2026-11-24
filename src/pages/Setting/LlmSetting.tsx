@@ -140,7 +140,7 @@ export default function LlmSetting() {
             <SettingSwitch field="llm_hide_think_tag" checked={config.llm_hide_think_tag} onChange={value => updateConfigField('llm_hide_think_tag', value)} disabled={locked} id="llm_hide_think_tag" aria-label="隐藏思考过程" aria-describedby={descriptionId} />
           </>}</SettingField>
           <SettingField label="总结提示词" htmlFor="llm_prompt" stacked action={
-            <ActionButton disabled={locked} onClick={() => change('llm_prompt', defaultPrompt, 0)}><ReloadOutlined />恢复默认</ActionButton>
+            <ActionButton disabled={locked || (draft.llm_prompt ?? '') === defaultPrompt} onClick={() => change('llm_prompt', defaultPrompt, 0)}><ReloadOutlined />恢复默认</ActionButton>
           }>
             <TextArea id="llm_prompt" disabled={locked} value={draft.llm_prompt ?? ''} onChange={event => change('llm_prompt', event.target.value, 800)} onBlur={() => { void autosave.save(['llm_prompt']); }} rows={4} placeholder="请输入总结提示词" />
           </SettingField>

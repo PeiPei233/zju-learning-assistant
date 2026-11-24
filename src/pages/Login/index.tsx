@@ -4,36 +4,37 @@ import { useDesktopApp } from '../../context/NotificationContext';
 import AppIcon from '../../components/AppIcon';
 import WindowChrome from '../../components/WindowChrome';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { Form, Input, Switch, Tooltip } from 'antd';
+import { Form, Input, Switch } from 'antd';
 import ActionButton from '../../components/ActionButton';
+import ActionTooltip from '../../components/ActionTooltip';
 import { shell, invoke, listen, exit } from '../../bridge';
 import { isPreview } from '../../previewMode';
 
 import { UserOutlined, LockOutlined, LoadingOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 
-import { VersionInfo } from '../../model';
-
 interface LoginProps {
   setIsLogin: (isLogin: boolean) => void;
+  setCurrentUsername: (username: string) => void;
   loginSession: MutableRefObject<number>;
   readingCredentials: boolean;
   autoLoginUsername?: string;
   autoLoginPassword?: string;
   currentVersion: string;
-  latestVersionData: VersionInfo | null;
   updateIndicator?: UpdateIndicatorState;
+  onUpdateAction: () => void;
   setOpenVersionModal: (open: boolean) => void;
 }
 
 export default function Login({
   setIsLogin,
+  setCurrentUsername,
   loginSession,
   readingCredentials,
   autoLoginUsername,
   autoLoginPassword,
   currentVersion,
-  latestVersionData,
   updateIndicator,
+  onUpdateAction,
   setOpenVersionModal
 }: LoginProps) {
 
@@ -86,12 +87,13 @@ export default function Login({
     notification.destroy('login-error');
     invoke('login', { username: autoLoginUsername, password: autoLoginPassword })
       .then(() => {
+        setCurrentUsername(autoLoginUsername);
         setIsLogin(true);
         completeLoginSetup(autoLoginUsername, true);
       })
       .catch(err => notification.error({ key: 'login-error', title: '自动登录失败', description: String(err) }))
       .finally(() => { loginInFlight.current = false; setAutoLogin(false); });
-  }, [autoLoginUsername, autoLoginPassword, setIsLogin, notification, completeLoginSetup, form]);
+  }, [autoLoginUsername, autoLoginPassword, setCurrentUsername, setIsLogin, notification, completeLoginSetup, form]);
 
   const onFinish = (values: { username: string; password: string; remember: boolean }) => {
     manualLoginStarted.current = true;
@@ -101,6 +103,7 @@ export default function Login({
     setLoading(true);
     invoke('login', { username: values.username, password: values.password })
       .then(() => {
+        setCurrentUsername(values.username);
         setIsLogin(true);
         completeLoginSetup(values.username, values.remember);
       })
@@ -109,6 +112,14 @@ export default function Login({
   };
 
   const busy = loading || autoLogin || readingCredentials;
+  const loginUpdateText = !updateIndicator ? '' : ({
+    available: '更新',
+    downloading: updateIndicator.percent === undefined ? '下载中' : `${updateIndicator.percent}%`,
+    ready: '重启更新',
+    installing: '正在安装',
+    error: '更新失败',
+  })[updateIndicator.stage];
+
   return <>
     <WindowChrome overlay />
     <main className="login-surface">
@@ -141,13 +152,22 @@ export default function Login({
         <div><span>Made by PeiPei</span><span>仅供学习交流，严禁用于商业用途</span></div>
         <div className="login-footer-actions">
           <PreviewMenu />
-          <ActionButton onClick={() => shell.open('https://github.com/PeiPei233/zju-learning-assistant').catch(err => notification.error({ title: '打开帮助失败', description: String(err) }))}><QuestionCircleOutlined />帮助</ActionButton>
-          <Tooltip title={latestVersionData && latestVersionData.version !== currentVersion ? updateIndicator?.label ?? '有新版本，点击查看' : '查看版本信息'}>
-            <ActionButton className="login-version" aria-label={`版本信息 ${currentVersion}${latestVersionData && latestVersionData.version !== currentVersion ? ` · ${updateIndicator?.label ?? '有新版本'}` : ''}`} onClick={() => setOpenVersionModal(true)}>
-              <span>{currentVersion || '版本信息'}</span>
-              <span className={`version-update-slot${latestVersionData && latestVersionData.version !== currentVersion ? ' is-visible' : ''}`} aria-hidden="true"><UpdateIndicator state={updateIndicator} /></span>
+          {updateIndicator && <ActionTooltip title={updateIndicator.label}>
+            <ActionButton className={`login-update login-update-${updateIndicator.stage}`}
+              aria-label={updateIndicator.label.includes(loginUpdateText) ? updateIndicator.label : `${loginUpdateText}，${updateIndicator.label}`}
+              disabled={updateIndicator.stage === 'installing'}
+              aria-busy={updateIndicator.stage === 'installing' || undefined} onClick={onUpdateAction}>
+              <UpdateIndicator state={updateIndicator} />{loginUpdateText}
             </ActionButton>
-          </Tooltip>
+          </ActionTooltip>}
+          <ActionButton onClick={() => shell.open('https://github.com/PeiPei233/zju-learning-assistant').catch(err => notification.error({ title: '打开帮助失败', description: String(err) }))}><QuestionCircleOutlined />帮助</ActionButton>
+          <ActionTooltip title="查看版本信息">
+            <ActionButton className="login-version"
+              aria-label={`${currentVersion || '版本信息'}，查看版本信息`}
+              onClick={() => setOpenVersionModal(true)}>
+              {currentVersion || '版本信息'}
+            </ActionButton>
+          </ActionTooltip>
         </div>
       </footer>
     </main>

@@ -14,7 +14,7 @@
 .login-preview-note { color: var(--muted); font-size: var(--font-size-sm); line-height: 1.6; margin: 14px 0 0; }
 .login-footer { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 24px; color: var(--muted); font-size: var(--font-size-sm); }
 .login-footer > div:first-child { display: flex; flex-wrap: wrap; gap: 6px 12px; }
-.login-footer-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.login-footer-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 @media (max-height: 600px) { .login-main { --login-padding: 52px; } .login-app-icon { margin-bottom: 8px; } }
 @media (max-height: 520px) {
   .login-main { --login-padding: 48px; }
@@ -37,7 +37,40 @@
 .login-form .ant-form-item-explain-error { font-size: var(--font-size-sm); line-height: 18px; padding-top: 4px; }
 .login-form .ant-form-item-label { padding-bottom: 6px; }
 .login-form .ant-form-item-label > label { font-size: var(--font-size-sm); }
-.login-footer .action-button { height: 28px; font-size: var(--font-size-sm); }
+.login-footer .action-button { height: 28px; padding: 0 9px; gap: 6px; font-size: var(--font-size-sm); }
 
 /* GTK reserves its titlebar outside the WebView; center over the complete window. */
 :root[data-native-linux-chrome="true"] .login-main { padding-top: max(12px, calc(var(--login-padding) - var(--native-header-height, 38px))); }
+
+.login-footer .action-button.login-update {
+  font-variant-numeric: tabular-nums;
+  animation: update-fade-in 180ms ease;
+}
+
+.login-footer .action-button.login-update > .update-indicator {
+  font-size: var(--control-icon-size);
+}
+
+.login-footer .action-button.login-update-available,
+.login-footer .action-button.login-update-downloading,
+.login-footer .action-button.login-update-ready,
+.login-footer .action-button.login-update-installing {
+  color: var(--status-accent);
+}
+
+.login-footer .action-button.login-update-error {
+  color: var(--muted);
+}
+
+.login-footer .action-button.login-update-error:hover {
+  color: var(--text);
+}
+
+.login-footer .action-button.login-update-installing:hover {
+  background: transparent;
+}
+
+.login-footer .action-button.login-update-installing:disabled {
+  opacity: .75;
+  cursor: default;
+}

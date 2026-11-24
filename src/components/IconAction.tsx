@@ -1,9 +1,9 @@
 import React from 'react';
-import { Tooltip } from 'antd';
+import ActionTooltip from './ActionTooltip';
 import ActionButton from './ActionButton';
 
 export default function IconAction({ label, children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
-  return <Tooltip title={label}>
+  return <ActionTooltip title={label}>
     <ActionButton {...props} iconOnly aria-label={props['aria-label'] || label}>{children}</ActionButton>
-  </Tooltip>;
+  </ActionTooltip>;
 }

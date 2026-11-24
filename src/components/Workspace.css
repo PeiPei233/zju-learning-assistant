@@ -243,6 +243,7 @@
 .context-navigation button span {
   color: var(--muted);
   font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The content width excludes both insets, not the platform-dependent scroll gutter. */

@@ -14,6 +14,7 @@ import { convertUrlsToMarkdown } from './utils';
 
 import ActionButton from './components/ActionButton';
 import IconAction from './components/IconAction';
+import UpdateIndicator, { type UpdateIndicatorState } from './components/UpdateIndicator';
 dayjs.locale('zh-cn')
 
 const { Paragraph, Text } = Typography
@@ -23,12 +24,14 @@ function App() {
   const { notification } = useDesktopApp()
 
   const [isLogin, setLogin] = useState(false)
+  const [currentUsername, setCurrentUsername] = useState('')
   const loginSession = useRef(0)
   const loggedIn = useRef(false)
   const setIsLogin = useCallback((value: boolean) => {
     loggedIn.current = value
     if (!value) {
       loginSession.current += 1
+      setCurrentUsername('')
       notification.destroy('login-setup-error')
       notification.destroy('evaluation-required-check_zdbk_evaluation_done')
       notification.destroy('evaluation-required-check_yjsy_evaluation_done')
@@ -42,9 +45,8 @@ function App() {
   const [currentVersion, setCurrentVersion] = useState('')
   const [openVersionModal, setOpenVersionModal] = useState(false)
   const showVersionModal = useCallback(() => setOpenVersionModal(true), [])
-  const update = useAppUpdate(showVersionModal, openVersionModal)
+  const update = useAppUpdate(showVersionModal, openVersionModal, true)
   const latestVersionData = update.info?.update_available ? update.info : null
-  const { check: checkUpdate } = update
 
   const startupFlight = useRef(false)
   const versionLoaded = useRef(false)
@@ -86,7 +88,6 @@ function App() {
     if (openVersionModal) void readStartupInfo(true)
   }, [openVersionModal, readStartupInfo])
 
-  useEffect(() => { void checkUpdate(); }, [checkUpdate]);
   const updateBusy = ['checking', 'downloading', 'installing'].includes(update.stage);
   const openReleasePage = () => {
     if (update.info?.url) void shell.open(update.info.url).catch(err =>
@@ -95,11 +96,26 @@ function App() {
   const percent = update.progress.total && update.progress.total > 0
     ? Math.min(100, Math.floor(update.progress.downloaded / update.progress.total * 100)) : undefined;
 
-  const updateIndicator = {
-    downloading: update.stage === 'downloading',
-    percent,
-    label: update.stage === 'downloading' ? `正在下载更新${percent === undefined ? '' : ` · ${percent}%`}` :
-      update.stage === 'ready' ? '更新已就绪' : update.error && latestVersionData ? '更新失败，点击查看' : '有新版本，点击查看',
+  const canInstall = latestVersionData?.can_install ?? false;
+  const version = latestVersionData?.version;
+  const updateStage = update.stage === 'downloading' || update.stage === 'ready' || update.stage === 'installing'
+    ? update.stage
+    : latestVersionData && version !== currentVersion ? (update.error ? 'error' : 'available') : undefined;
+  const updateLabels = {
+    available: canInstall ? `下载更新 ${version}` : `发现新版本 ${version}，点击查看`,
+    downloading: `正在下载更新${percent === undefined ? '' : ` · ${percent}%`}，点击查看`,
+    ready: '更新已就绪，点击安装并重启',
+    installing: '正在安装更新…',
+    error: '更新失败，点击查看',
+  };
+  const updateIndicator: UpdateIndicatorState | undefined = updateStage
+    ? { stage: updateStage, version, canInstall, percent, label: updateLabels[updateStage] }
+    : undefined;
+  const onUpdateAction = () => {
+    if (updateStage === 'installing') return;
+    if (updateStage === 'ready') void update.install();
+    else if (updateStage === 'available' && canInstall && !update.error) void update.download();
+    else showVersionModal();
   };
 
   return (
@@ -107,22 +123,26 @@ function App() {
       {isLogin ?
         <Home
           setIsLogin={setIsLogin}
+          currentUsername={currentUsername}
+          setCurrentUsername={setCurrentUsername}
           setAutoLoginUsername={setAutoLoginUsername}
           setAutoLoginPassword={setAutoLoginPassword}
           currentVersion={currentVersion}
           latestVersionData={latestVersionData}
           updateIndicator={updateIndicator}
+          onUpdateAction={onUpdateAction}
           setOpenVersionModal={setOpenVersionModal}
         /> :
         <Login
           setIsLogin={setIsLogin}
+          setCurrentUsername={setCurrentUsername}
           loginSession={loginSession}
           readingCredentials={readingCredentials}
           autoLoginUsername={autoLoginUsername}
           autoLoginPassword={autoLoginPassword}
           currentVersion={currentVersion}
-          latestVersionData={latestVersionData}
           updateIndicator={updateIndicator}
+          onUpdateAction={onUpdateAction}
           setOpenVersionModal={setOpenVersionModal}
         />
       }
@@ -136,10 +156,10 @@ function App() {
         closable={update.stage !== 'installing'}
         keyboard={update.stage !== 'installing'}
         mask={{ closable: update.stage !== 'installing' }}
-        footer={update.stage === 'downloading' ? <div className="version-download" role="status">
+        footer={update.stage === 'downloading' ? <div className="version-download">
           <div className="version-download-copy">
             <div className="version-download-label">
-              <span>正在下载更新</span>
+              <span role="status">正在下载更新</span>
               <span>{(update.progress.downloaded / 1024 / 1024).toFixed(1)} MB{update.progress.total ? ` / ${(update.progress.total / 1024 / 1024).toFixed(1)} MB` : ''}</span>
             </div>
             <Progress size="small" percent={percent ?? 0} showInfo={false} status="active" />
@@ -155,7 +175,9 @@ function App() {
             </ActionButton>}
             {latestVersionData.can_install && <ActionButton variant="primary" disabled={updateBusy}
               onClick={() => void (update.stage === 'ready' ? update.install() : update.download())}>
-              {update.stage === 'installing' ? <LoadingOutlined spin /> : <DownloadOutlined />}
+              {updateIndicator && (update.stage === 'ready' || update.stage === 'installing')
+                ? <UpdateIndicator state={updateIndicator} />
+                : <DownloadOutlined />}
               {update.stage === 'ready' ? '安装并重启' : update.stage === 'installing' ? '正在安装' : update.error ? '重试下载' : '下载更新'}
             </ActionButton>}
           </>}

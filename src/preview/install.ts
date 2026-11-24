@@ -10,6 +10,8 @@ export function installPreview() {
   const theme = new URLSearchParams(window.location.search).get('theme');
   if (theme === 'light' || theme === 'dark') config.theme = theme;
   let loggedIn = new URLSearchParams(window.location.search).get('page') !== 'login';
+  let previewUsername = '3210000000';
+  let previewAutoLogin = true;
   const previewTodos = makePreviewTodos();
   const nearDeadline = new Date(Date.now() + 10 * 60000).toISOString();
   const downloads = new Map<string, () => void>();
@@ -74,8 +76,22 @@ export function installPreview() {
           if (new URLSearchParams(window.location.search).get('autoLogin') === 'error') throw new Error('预览：自动登录失败，请重新登录。');
         }
         if (args.username === 'error') throw new Error('示例：账号或密码不正确，请重新输入。');
+        previewUsername = String(args.username || '3210000000').trim() || '3210000000';
         loggedIn = true; return null;
-      case 'complete_login_setup': return null;
+      case 'complete_login_setup':
+        previewAutoLogin = Boolean(args.autoLogin);
+        return null;
+      case 'get_current_username':
+        return previewUsername;
+      case 'get_auto_login_status':
+        if (new URLSearchParams(window.location.search).get('account') === 'keyring-error') {
+          throw new Error('预览：无法访问系统钥匙串，请检查权限后重试。');
+        }
+        return previewAutoLogin;
+      case 'set_auto_login':
+        if (new URLSearchParams(window.location.search).get('account') === 'save-error') throw new Error('预览：保存自动登录凭据失败，请重试。');
+        previewAutoLogin = Boolean(args.enabled);
+        return previewAutoLogin;
       case 'logout': loggedIn = false; return null;
       case 'check_yjsy_evaluation_done': return new URLSearchParams(window.location.search).get('graduateEvaluation') !== 'pending';
       case 'check_zdbk_evaluation_done': return new URLSearchParams(window.location.search).get('evaluation') !== 'pending';

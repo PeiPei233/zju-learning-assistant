@@ -12,7 +12,7 @@ use keyring::Entry;
 use log::{debug, info};
 use percent_encoding::percent_decode_str;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{path::Path, process::Command, sync::Arc};
 #[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -81,6 +81,45 @@ pub async fn complete_login_setup(
         return Ok(());
     }
     result
+}
+
+#[tauri::command]
+pub async fn get_current_username(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+) -> Result<String, String> {
+    let zju_assist = state.lock().await;
+    if !zju_assist.is_login() {
+        return Err("尚未登录".to_string());
+    }
+    Ok(zju_assist.get_username())
+}
+
+#[tauri::command]
+pub async fn get_auto_login_status(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+) -> Result<bool, String> {
+    let zju_assist = state.lock().await.clone();
+    if !zju_assist.is_login() {
+        return Err("尚未登录".to_string());
+    }
+    tokio::task::spawn_blocking(move || zju_assist.has_saved_auto_login())
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_auto_login(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+    enabled: bool,
+) -> Result<bool, String> {
+    let zju_assist = state.lock().await.clone();
+    if !zju_assist.is_login() {
+        return Err("尚未登录".to_string());
+    }
+    tokio::task::spawn_blocking(move || zju_assist.save_auto_login(enabled))
+        .await
+        .map_err(|error| error.to_string())??;
+    Ok(enabled)
 }
 
 #[tauri::command]
@@ -715,6 +754,7 @@ pub async fn start_download_upload(
 
         let result = tokio::task::spawn(async move {
             let mut current_size: u64 = 0;
+            let mut last_emit: Option<Instant> = None;
             let mut stream = res.bytes_stream();
             let mut signature = Vec::new();
             loop {
@@ -832,19 +872,26 @@ pub async fn start_download_upload(
                     return;
                 }
 
-                window
-                    .emit(
-                        "download-progress",
-                        Progress {
-                            id: id.clone(),
-                            status: "downloading".to_string(),
-                            file_name: file_name.clone(),
-                            downloaded_size: current_size,
-                            total_size: content_length,
-                            msg: "".to_string(),
-                        },
-                    )
-                    .unwrap();
+                let should_emit = match last_emit {
+                    None => true,
+                    Some(last) => last.elapsed() >= Duration::from_millis(100),
+                };
+                if should_emit {
+                    window
+                        .emit(
+                            "download-progress",
+                            Progress {
+                                id: id.clone(),
+                                status: "downloading".to_string(),
+                                file_name: file_name.clone(),
+                                downloaded_size: current_size,
+                                total_size: content_length,
+                                msg: "".to_string(),
+                            },
+                        )
+                        .unwrap();
+                    last_emit = Some(Instant::now());
+                }
             }
             drop(file);
             let content_length = if is_preview {
@@ -1646,6 +1693,7 @@ pub async fn start_download_playback(
 
     tokio::task::spawn(async move {
         let mut current_size: u64 = 0;
+        let mut last_emit: Option<Instant> = None;
         let mut stream = res.bytes_stream();
         loop {
             let res = tokio::select! {
@@ -1739,19 +1787,26 @@ pub async fn start_download_playback(
                 break;
             }
 
-            window
-                .emit(
-                    "download-progress",
-                    Progress {
-                        id: id.clone(),
-                        status: "downloading".to_string(),
-                        file_name: file_name.clone(),
-                        downloaded_size: current_size,
-                        total_size: content_length,
-                        msg: "".to_string(),
-                    },
-                )
-                .unwrap();
+            let should_emit = match last_emit {
+                None => true,
+                Some(last) => last.elapsed() >= Duration::from_millis(100),
+            };
+            if should_emit {
+                window
+                    .emit(
+                        "download-progress",
+                        Progress {
+                            id: id.clone(),
+                            status: "downloading".to_string(),
+                            file_name: file_name.clone(),
+                            downloaded_size: current_size,
+                            total_size: content_length,
+                            msg: "".to_string(),
+                        },
+                    )
+                    .unwrap();
+                last_emit = Some(Instant::now());
+            }
         }
         window
             .emit(

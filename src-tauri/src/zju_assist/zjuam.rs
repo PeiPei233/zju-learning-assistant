@@ -174,6 +174,9 @@ impl ZjuAssist {
         let entry =
             keyring::Entry::new("zju-assist", "auto-login").map_err(|error| error.to_string())?;
         if enabled {
+            if self.password.is_empty() {
+                return Err("当前会话缺少登录密码，请退出后重新登录并开启自动登录".to_string());
+            }
             entry
                 .set_password(&format!("{}\n{}", self.username, self.password))
                 .map_err(|error| error.to_string())
@@ -182,6 +185,28 @@ impl ZjuAssist {
                 Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
                 Err(error) => Err(error.to_string()),
             }
+        }
+    }
+
+    pub fn has_saved_auto_login(&self) -> std::result::Result<bool, String> {
+        let _storage = self
+            .credential_store
+            .lock()
+            .map_err(|error| error.to_string())?;
+        if !self.is_login() || self.username.is_empty() {
+            return Ok(false);
+        }
+        let entry =
+            keyring::Entry::new("zju-assist", "auto-login").map_err(|error| error.to_string())?;
+        match entry.get_password() {
+            Ok(content) => {
+                let mut lines = content.splitn(2, '\n');
+                let saved_username = lines.next().unwrap_or("");
+                let saved_password = lines.next().unwrap_or("");
+                Ok(saved_username == self.username && !saved_password.is_empty())
+            }
+            Err(keyring::Error::NoEntry) => Ok(false),
+            Err(error) => Err(error.to_string()),
         }
     }
 

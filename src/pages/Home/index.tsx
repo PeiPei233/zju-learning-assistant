@@ -15,7 +15,7 @@ import React, { useEffect, useState, useRef, useCallback, useId } from 'react'
 import { Tooltip, Badge } from 'antd';
 import { invoke, listen, exit, shell } from '../../bridge';
 
-import { LogoutOutlined, DownloadOutlined, SettingOutlined, FileSearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import { BarChartOutlined, CarryOutOutlined, LogoutOutlined, DownloadOutlined, SettingOutlined } from '@ant-design/icons';
 import Learning from '../Learning'
 import Classroom from '../Classroom'
 import Score from '../Score'
@@ -32,11 +32,14 @@ import { isFileExtensionExcluded } from '../../utils';
 
 interface HomeProps {
   setIsLogin: (isLogin: boolean) => void;
+  currentUsername: string;
+  setCurrentUsername: (username: string) => void;
   setAutoLoginUsername: (username: string) => void;
   setAutoLoginPassword: (password: string) => void;
   currentVersion: string;
   latestVersionData: VersionInfo | null;
   updateIndicator?: UpdateIndicatorState;
+  onUpdateAction: () => void;
   setOpenVersionModal: (open: boolean) => void;
 }
 
@@ -49,12 +52,13 @@ interface RailTooltips {
   dismiss: () => void;
 }
 
-function RailButton({ tooltip, tooltips, onClick, onPointerLeave, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tooltip: string | null; tooltips: RailTooltips }) {
+function RailButton({ tooltip, tooltips, onClick, onPointerEnter, onPointerLeave, onKeyUp, onBlur, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { tooltip: string | null; tooltips: RailTooltips }) {
   const id = useId();
   const { openId, warm, change, dismiss } = tooltips;
   const open = openId === id;
   const dismissed = useRef(false);
-  // Suppress opening before pointer focus and keep it suppressed after activation.
+  const pointerInside = useRef(false);
+  // Suppress opening before pointer focus and keep it suppressed after activation (including modal focus restore).
   const dismissTooltip = () => {
     dismissed.current = true;
     dismiss();
@@ -64,14 +68,31 @@ function RailButton({ tooltip, tooltips, onClick, onPointerLeave, ...props }: Re
   }, [tooltip, open, change, id]);
 
   return <Tooltip title={tooltip} placement="right" mouseEnterDelay={warm ? 0 : undefined}
-    open={!!tooltip && open} onOpenChange={next => { if (!next || !dismissed.current) change(id, next); }}>
+    open={!!tooltip && open} onOpenChange={next => {
+      if (!next) change(id, false);
+      else if (!dismissed.current && pointerInside.current) change(id, true);
+    }}>
     <button {...props}
-      onPointerLeave={event => {
-        // Release suppression before the next enter can open a warm tooltip.
+      onPointerEnter={event => {
+        pointerInside.current = true;
         dismissed.current = false;
+        onPointerEnter?.(event);
+      }}
+      onPointerLeave={event => {
+        pointerInside.current = false;
         onPointerLeave?.(event);
       }}
-      onFocusCapture={event => { if (event.currentTarget.matches(':focus-visible')) dismissed.current = false; }}
+      onKeyUp={event => {
+        if (event.key === 'Tab') {
+          dismissed.current = false;
+          if (tooltip) change(id, true);
+        }
+        onKeyUp?.(event);
+      }}
+      onBlur={event => {
+        change(id, false);
+        onBlur?.(event);
+      }}
       onPointerDown={dismissTooltip}
       onClick={event => { dismissTooltip(); onClick?.(event); }} />
   </Tooltip>;
@@ -85,11 +106,14 @@ const getDefaultSelectedUploadKeys = (uploads: Upload[], excludedExtensions: rea
 
 export default function Home({
   setIsLogin,
+  currentUsername,
+  setCurrentUsername,
   setAutoLoginUsername,
   setAutoLoginPassword,
   currentVersion,
   latestVersionData,
   updateIndicator,
+  onUpdateAction,
   setOpenVersionModal
 }: HomeProps) {
 
@@ -298,6 +322,15 @@ export default function Home({
     }
   }, [setAutoLoginPassword, setAutoLoginUsername, setIsLogin, downloadManager])
 
+  useEffect(() => {
+    if (currentUsername) return
+    let cancelled = false
+    invoke<string>('get_current_username').then((username) => {
+      if (!cancelled && username) setCurrentUsername(username)
+    }).catch(() => { })
+    return () => { cancelled = true }
+  }, [currentUsername, setCurrentUsername])
+
   const logoutInFlight = useRef(false);
   const logout = () => {
     if (logoutInFlight.current) return;
@@ -453,8 +486,8 @@ export default function Home({
           {[
             { key: 'learning', label: '学在浙大', icon: <PlatformIcon platform="learning" />, active: syncingUpload },
             { key: 'classroom', label: '智云课堂', icon: <PlatformIcon platform="classroom" />, active: false },
-            { key: 'score', label: '成绩查询', icon: <FileSearchOutlined />, active: false },
-            { key: 'todo', label: '待办事项', icon: <UnorderedListOutlined />, active: false },
+            { key: 'score', label: '成绩查询', icon: <BarChartOutlined />, active: false },
+            { key: 'todo', label: '待办事项', icon: <CarryOutOutlined />, active: false },
           ].map(item => <RailButton key={item.key} tooltips={railTooltips} tooltip={panelCollapsed ? null : `${item.label}${item.active ? ' · 自动同步已开启' : ''}`}
               {...railPreview(item.key)} className={`rail-button ${current === item.key ? 'active' : ''}`} aria-label={`${item.label}${item.active ? ' · 自动同步已开启' : ''}`}
               aria-current={current === item.key ? 'page' : undefined} onClick={() => navigate(item.key)}>
@@ -462,10 +495,16 @@ export default function Home({
           </RailButton>)}
           <div className="rail-spacer" />
           <PreviewMenu navigation />
+          {updateIndicator && <RailButton tooltips={railTooltips} tooltip={updateIndicator.label}
+            className={`rail-button rail-update rail-update-${updateIndicator.stage}`} aria-label={updateIndicator.label}
+            disabled={updateIndicator.stage === 'installing'} aria-busy={updateIndicator.stage === 'installing' || undefined}
+            onClick={onUpdateAction}>
+            <UpdateIndicator state={updateIndicator} />
+          </RailButton>}
           <RailButton tooltips={railTooltips} tooltip="帮助" className="rail-button" aria-label="帮助" onClick={() => shell.open('https://github.com/PeiPei233/zju-learning-assistant').catch(err => notification.error({ title: '打开帮助失败', description: String(err) }))}><QuestionCircleOutlined /></RailButton>
           <RailButton tooltips={railTooltips} tooltip={panelCollapsed ? null : `下载列表${downloadingCount ? ` · ${downloadingCount} 项进行中` : ''}`} {...railPreview('download')} className={`rail-button ${current === 'download' ? 'active' : ''}`} aria-current={current === 'download' ? 'page' : undefined} aria-label={`下载列表${downloadingCount ? ` · ${downloadingCount} 项进行中` : ''}`} onClick={() => navigate('download')}><Badge className="status-badge" count={downloadingCount} size="small"><DownloadOutlined /></Badge></RailButton>
-          <RailButton tooltips={railTooltips} tooltip={latestVersionData ? `设置 · ${updateIndicator?.label ?? '有新版本'}` : panelCollapsed ? null : '设置'} {...railPreview('setting')} className={`rail-button ${current === 'setting' ? 'active' : ''}`} aria-current={current === 'setting' ? 'page' : undefined} aria-label={`设置${latestVersionData ? ` · ${updateIndicator?.label ?? '有新版本'}` : ''}`} onClick={() => navigate('setting')}>{updateIndicator?.downloading ? <span className="settings-update-icon"><SettingOutlined /><UpdateIndicator state={updateIndicator} /></span> : <Badge className="status-badge" dot={!!latestVersionData && latestVersionData.version !== currentVersion}><SettingOutlined /></Badge>}</RailButton>
-          <RailButton tooltips={railTooltips} tooltip="退出登录" className="rail-button" aria-label="退出登录" onClick={() => onMenuClick({ key: 'logout' })}><LogoutOutlined /></RailButton>
+          <RailButton tooltips={railTooltips} tooltip={panelCollapsed ? null : '设置'} {...railPreview('setting')} className={`rail-button ${current === 'setting' ? 'active' : ''}`} aria-current={current === 'setting' ? 'page' : undefined} aria-label="设置" onClick={() => navigate('setting')}><SettingOutlined /></RailButton>
+          <RailButton tooltips={railTooltips} tooltip={`退出登录${currentUsername ? ` · ${currentUsername}` : ''}`} className="rail-button" aria-label={`退出登录${currentUsername ? ` · ${currentUsername}` : ''}`} onClick={() => onMenuClick({ key: 'logout' })}><LogoutOutlined /></RailButton>
         </nav>
         <div className="module-host">
           {visited.includes('learning') && <ModuleFrame name="learning" current={current}><Learning
@@ -498,7 +537,7 @@ export default function Home({
             <Download taskList={downloadTasks} downloadManager={downloadManager} />
           </ModuleFrame>}
           {visited.includes('setting') && <ModuleFrame name="setting" current={current}>
-            <Setting onOpen={() => navigate('setting')} active={current === 'setting'} caldavRequest={caldavRequest} currentVersion={currentVersion} latestVersionData={latestVersionData} setOpenVersionModal={setOpenVersionModal} />
+            <Setting onOpen={() => navigate('setting')} active={current === 'setting'} caldavRequest={caldavRequest} currentUsername={currentUsername} currentVersion={currentVersion} latestVersionData={latestVersionData} setOpenVersionModal={setOpenVersionModal} />
           </ModuleFrame>}
         </div>
       </div>

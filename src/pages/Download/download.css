@@ -13,6 +13,10 @@
   border-bottom: 1px solid var(--line);
 }
 
+.download-task:last-child {
+  border-bottom: 0;
+}
+
 .download-task-content {
   display: flex;
   align-items: center;

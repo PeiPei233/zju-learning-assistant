@@ -64,3 +64,31 @@
   font-size: var(--font-size-sm);
   font-weight: 600;
 }
+
+.rail-button.rail-update {
+  flex: 0 0 38px;
+  animation: update-fade-in 180ms ease;
+}
+
+.rail-button.rail-update-available,
+.rail-button.rail-update-downloading,
+.rail-button.rail-update-ready,
+.rail-button.rail-update-installing {
+  color: var(--status-accent);
+}
+
+.rail-button.rail-update-available:hover,
+.rail-button.rail-update-downloading:hover,
+.rail-button.rail-update-ready:hover {
+  color: var(--status-accent);
+}
+
+.rail-button.rail-update-installing:hover {
+  background: transparent;
+  color: var(--status-accent);
+}
+
+.rail-update-installing:disabled {
+  opacity: .75;
+  cursor: default;
+}

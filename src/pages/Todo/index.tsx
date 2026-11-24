@@ -1,9 +1,10 @@
 import PanelHeading from '../../components/PanelHeading';
 import { useConfig } from '../../context/ConfigContext';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import { Dropdown, Input, Tooltip } from 'antd';
-import { CloseOutlined, DownloadOutlined, ExportOutlined, LoadingOutlined, ReloadOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import ActionTooltip from '../../components/ActionTooltip';
+import { CarryOutOutlined, CloseOutlined, DownloadOutlined, ExportOutlined, LoadingOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import Workspace from '../../components/Workspace';
 import ActionButton from '../../components/ActionButton';
 import EmptyState from '../../components/EmptyState';
@@ -21,6 +22,9 @@ export default function Todo({ items, loading, exporting, error, configError, la
   const descriptionPrefix = useId();
   const [course, setCourse] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [exportTipOpen, setExportTipOpen] = useState(false);
+  const exportTipDismissed = useRef(false);
+  const exportPointerInside = useRef(false);
   const [today, setToday] = useState(() => dayjs().startOf('day'));
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -89,18 +93,33 @@ export default function Todo({ items, loading, exporting, error, configError, la
             event.stopPropagation();
             setQuery('');
           }}
-          suffix={query ? <Tooltip title="清除搜索"><button className="icon-button" aria-label="清除搜索" disabled={busy} onClick={() => setQuery('')}><CloseOutlined /></button></Tooltip> : null} />
+          suffix={query ? <ActionTooltip title="清除搜索"><button className="icon-button" aria-label="清除搜索" disabled={busy} onClick={() => setQuery('')}><CloseOutlined /></button></ActionTooltip> : null} />
         <div className="resource-toolbar-actions todo-actions">
           <ActionButton variant="secondary" disabled={busy} aria-busy={loading} onClick={() => void refresh(true)}><ReloadOutlined spin={loading} />{loading ? '正在刷新' : '立即刷新'}</ActionButton>
-          <Tooltip title="日历和 iCalendar 文件仅包含有截止时间的待办；待办事项包含全部当前结果"><Dropdown trigger={['click']} disabled={exportDisabled} menu={{ items: exportMenu, onClick: ({ key }) => handleExport(key) }}>
-            <ActionButton aria-label="导出当前结果" variant="secondary" disabled={exportDisabled} aria-busy={exporting}>{exporting ? <LoadingOutlined spin /> : <DownloadOutlined />}导出当前结果</ActionButton>
-          </Dropdown></Tooltip>
+          <Tooltip title="日历和 iCalendar 文件仅包含有截止时间的待办；待办事项包含全部当前结果" open={exportTipOpen}
+            onOpenChange={next => {
+              if (!next) setExportTipOpen(false);
+              else if (!exportTipDismissed.current && exportPointerInside.current) setExportTipOpen(true);
+            }}>
+            <Dropdown trigger={['click']} disabled={exportDisabled}
+              onOpenChange={open => { if (open) { exportTipDismissed.current = true; setExportTipOpen(false); } }}
+              menu={{ items: exportMenu, onClick: ({ key }) => handleExport(key) }}>
+              <ActionButton aria-label="导出当前结果" variant="secondary" disabled={exportDisabled} aria-busy={exporting}
+                onPointerEnter={() => { exportPointerInside.current = true; exportTipDismissed.current = false; }}
+                onPointerLeave={() => { exportPointerInside.current = false; }}
+                onPointerDown={() => { exportTipDismissed.current = true; setExportTipOpen(false); }}
+                onKeyUp={event => { if (event.key === 'Tab') { exportTipDismissed.current = false; setExportTipOpen(true); } }}
+                onBlur={() => setExportTipOpen(false)}>
+                {exporting ? <LoadingOutlined spin /> : <DownloadOutlined />}导出当前结果
+              </ActionButton>
+            </Dropdown>
+          </Tooltip>
         </div>
       </div>
       <div className="resource-selection">{loading && items.length ? <FetchState inline label="正在更新待办…" /> : <span>点击待办前往学在浙大</span>}</div>
       {error && items.length > 0 && <p className="resource-hint" role="status">上次刷新失败，当前显示上次获取的待办。</p>}
       <div className="resource-rows">
-        {loading && !items.length ? <FetchState label="正在获取待办…" /> : !visible.length ? <EmptyState icon={normalized || activeCourse ? <SearchOutlined /> : <UnorderedListOutlined />} action={configError ? <button className="text-button" onClick={() => void refresh(true)}>重试读取设置</button> : error ? <button className="text-button" onClick={() => void refresh(true)}>重试</button> : (normalized || activeCourse) ? <button className="text-button" onClick={() => { setQuery(''); setCourse(null); }}>清除筛选</button> : undefined}>
+        {loading && !items.length ? <FetchState label="正在获取待办…" /> : !visible.length ? <EmptyState icon={normalized || activeCourse ? <SearchOutlined /> : <CarryOutOutlined />} action={configError ? <button className="text-button" onClick={() => void refresh(true)}>重试读取设置</button> : error ? <button className="text-button" onClick={() => void refresh(true)}>重试</button> : (normalized || activeCourse) ? <button className="text-button" onClick={() => { setQuery(''); setCourse(null); }}>清除筛选</button> : undefined}>
           {configError ? `读取设置失败：${configError}` : error ? `获取待办失败：${error}` : items.length ? '没有匹配的结果' : '暂无待办事项'}
         </EmptyState> : groupTodos(visible, today).map(group => <section key={group.label} className={`todo-group${group.label === '已截止' ? ' is-overdue' : ''}`} aria-label={group.label}>
           <h3>{group.label}</h3>

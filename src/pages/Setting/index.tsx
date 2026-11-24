@@ -6,10 +6,10 @@ import FetchState from '../../components/FetchState';
 import SettingSwitch from './SettingSwitch';
 import { useDelayedBusy } from '../../hooks/useDelayedBusy';
 import Workspace from '../../components/Workspace';
-import { useState, useEffect } from 'react';
-import { Card, Input, InputNumber, Select, Segmented, Tooltip } from 'antd';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Card, Input, InputNumber, Select, Segmented, Switch, Tooltip } from 'antd';
 import ActionButton from '../../components/ActionButton';
-import { EditOutlined, SendOutlined, LoadingOutlined } from '@ant-design/icons';
+import { EditOutlined, ReloadOutlined, SendOutlined, LoadingOutlined } from '@ant-design/icons';
 import { invoke, dialog } from '../../bridge';
 
 import { useConfig } from '../../context/ConfigContext';
@@ -33,6 +33,7 @@ interface SettingProps {
   active: boolean;
   onOpen: () => void;
   caldavRequest?: number;
+  currentUsername: string;
   currentVersion: string;
   latestVersionData: VersionInfo | null;
   setOpenVersionModal: (open: boolean) => void;
@@ -42,6 +43,7 @@ export default function Setting({
   active,
   onOpen,
   caldavRequest = 0,
+  currentUsername,
   currentVersion,
   latestVersionData,
   setOpenVersionModal
@@ -67,6 +69,55 @@ export default function Setting({
     return !error;
   });
   const [section, setSection] = useState('downloads');
+  const [autoLoginEnabled, setAutoLoginEnabled] = useState<boolean | null>(null);
+  const [autoLoginError, setAutoLoginError] = useState<string | null>(null);
+  const [loadingAutoLogin, setLoadingAutoLogin] = useState(false);
+  const [savingAutoLogin, setSavingAutoLogin] = useState(false);
+  const autoLoginRequest = useRef(0);
+  const autoLoginLoaded = useRef(false);
+  const loadAutoLoginStatus = useCallback(async () => {
+    const requestId = ++autoLoginRequest.current;
+    setLoadingAutoLogin(true);
+    try {
+      const enabled = await invoke<boolean>('get_auto_login_status');
+      if (requestId === autoLoginRequest.current) {
+        setAutoLoginEnabled(enabled);
+        setAutoLoginError(null);
+      }
+    } catch (err) {
+      if (requestId === autoLoginRequest.current) {
+        setAutoLoginEnabled(null);
+        setAutoLoginError(String(err));
+      }
+    } finally {
+      if (requestId === autoLoginRequest.current) setLoadingAutoLogin(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (active && section === 'app' && !autoLoginLoaded.current) {
+      autoLoginLoaded.current = true;
+      void loadAutoLoginStatus();
+    }
+  }, [active, section, loadAutoLoginStatus]);
+  const handleAutoLoginChange = async (checked: boolean) => {
+    if (savingAutoLogin || loadingAutoLogin || autoLoginEnabled === null) return;
+    autoLoginRequest.current += 1;
+    setSavingAutoLogin(true);
+    try {
+      const next = await invoke<boolean>('set_auto_login', { enabled: checked });
+      setAutoLoginEnabled(next);
+      setAutoLoginError(null);
+      notification.destroy('account-auto-login-error');
+    } catch (err) {
+      notification.error({
+        key: 'account-auto-login-error',
+        title: checked ? '开启自动登录失败' : '关闭自动登录失败',
+        description: String(err),
+      });
+    } finally {
+      setSavingAutoLogin(false);
+    }
+  };
   useEffect(() => {
     if (caldavRequest) {
       setSection('downloads');
@@ -213,6 +264,37 @@ export default function Setting({
           </>}</SettingField>
         </SettingGroup></div>
       <div hidden={section !== 'app'}>
+        <SettingGroup title="账号">
+          <SettingField label="当前账号">
+            <span className="settings-account-value">{currentUsername || '—'}</span>
+          </SettingField>
+          <SettingField
+            label="下次自动登录"
+            description={<>
+              保存登录凭据至系统钥匙串以自动登录，关闭后清除。
+              {autoLoginError && <span className="setting-field-error settings-account-error" role="alert">读取失败：{autoLoginError}</span>}
+            </>}>
+            {descriptionId => autoLoginError ? (
+              <IconAction
+                label={loadingAutoLogin ? '正在读取' : '重试读取自动登录状态'}
+                disabled={loadingAutoLogin}
+                aria-busy={loadingAutoLogin}
+                onClick={() => void loadAutoLoginStatus()}
+                aria-describedby={descriptionId}>
+                <ReloadOutlined spin={loadingAutoLogin} />
+              </IconAction>
+            ) : (
+              <Switch
+                aria-label="下次自动登录"
+                checked={autoLoginEnabled ?? false}
+                loading={loadingAutoLogin || savingAutoLogin}
+                disabled={autoLoginEnabled === null || loadingAutoLogin || savingAutoLogin}
+                onChange={checked => void handleAutoLoginChange(checked)}
+                aria-describedby={descriptionId}
+              />
+            )}
+          </SettingField>
+        </SettingGroup>
         <SettingGroup title="外观">
           <SettingField label="外观模式"><Segmented aria-label="外观模式" disabled={savingSettings} value={config.theme}
             options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'system' }]}

@@ -10,7 +10,8 @@ import FileTypeIcon from '../../components/FileTypeIcon';
 import ActionButton from '../../components/ActionButton';
 import Workspace from '../../components/Workspace';
 import React, { useState, useRef, useEffect } from 'react'
-import { Input, Segmented, DatePicker, Dropdown, Tooltip } from 'antd';
+import { Input, Segmented, DatePicker, Dropdown } from 'antd';
+import ActionTooltip from '../../components/ActionTooltip';
 import { invoke } from '../../bridge'
 import { ReloadOutlined, DownloadOutlined, SearchOutlined, DownOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import ResourceList from '../../components/ResourceList'
@@ -309,17 +310,19 @@ export default function Classroom() {
         <label>日期范围<Segmented disabled={!ready} block options={selectDateMethodOptions} value={selectedDateMethod} onChange={v => changeDateMethod(v as 'day' | 'week' | 'month')} /></label>
         {selectedDateMethod === 'day' ? <RangePicker allowClear={false} value={dayRange} onChange={value => changeDateRange(value)} disabled={!ready} /> :
           <div className="date-stepper">
-            <Tooltip title={prevLabel}>
+            <ActionTooltip title={prevLabel}>
               <ActionButton variant="secondary" iconOnly disabled={!ready} aria-label={prevLabel} onClick={() => stepDateRange(-1)}><LeftOutlined aria-hidden="true" /></ActionButton>
-            </Tooltip>
+            </ActionTooltip>
             <DatePicker allowClear={false} value={selectedDateMethod === 'week' ? weekValue : monthValue} picker={selectedDateMethod} onChange={value => changeDateRange(value)} disabled={!ready} />
-            <Tooltip title={nextLabel}>
+            <ActionTooltip title={nextLabel}>
               <ActionButton variant="secondary" iconOnly disabled={!ready} aria-label={nextLabel} onClick={() => stepDateRange(1)}><RightOutlined aria-hidden="true" /></ActionButton>
-            </Tooltip>
+            </ActionTooltip>
           </div>}
       </> : <>
-        <Input disabled={loadingConditions} aria-label="课程名称" placeholder="课程名称" value={searchCourseName} onChange={e => setSearchCourseName(e.target.value)} onPressEnter={searchCourse} />
-        <Input disabled={loadingConditions} aria-label="教师名称" placeholder="教师名称" value={searchTeacherName} onChange={e => setSearchTeacherName(e.target.value)} onPressEnter={searchCourse} />
+        <Input allowClear disabled={loadingConditions} aria-label="课程名称" placeholder="课程名称" value={searchCourseName} onChange={e => setSearchCourseName(e.target.value)} onPressEnter={searchCourse}
+          onKeyDown={event => { if (event.key === 'Escape' && searchCourseName) { event.preventDefault(); event.stopPropagation(); setSearchCourseName(''); } }} />
+        <Input allowClear disabled={loadingConditions} aria-label="教师名称" placeholder="教师名称" value={searchTeacherName} onChange={e => setSearchTeacherName(e.target.value)} onPressEnter={searchCourse}
+          onKeyDown={event => { if (event.key === 'Escape' && searchTeacherName) { event.preventDefault(); event.stopPropagation(); setSearchTeacherName(''); } }} />
         <ActionButton variant="secondary" onClick={searchCourse} disabled={loadingConditions} aria-busy={loadingLeftSubList}>{loadingLeftSubList ? <ReloadOutlined spin /> : <SearchOutlined />}{loadingLeftSubList ? '正在搜索' : '搜索课程'}</ActionButton>
       </>}
     </div>

@@ -109,3 +109,15 @@
   flex: 1;
   min-width: 0;
 }
+
+.settings-account-value {
+  color: var(--text);
+  font-size: var(--font-size-base);
+  font-variant-numeric: tabular-nums;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.settings-account-error {
+  display: block;
+}

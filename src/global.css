@@ -215,31 +215,6 @@ a:hover .status-badge .ant-badge-count {
   background: var(--status-accent);
 }
 
-.version-update-slot {
-  display: inline-flex;
-  justify-content: flex-end;
-  align-items: center;
-  width: 0;
-  height: 12px;
-  flex-shrink: 0;
-  overflow: hidden;
-  transition: width 220ms cubic-bezier(.2, .8, .2, 1);
-}
-
-.version-update-slot.is-visible {
-  width: 20px;
-}
-
-.action-button.login-version {
-  gap: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .version-update-slot {
-    transition: none;
-  }
-}
-
 .version-details {
   font-variant-numeric: tabular-nums;
 }
@@ -452,7 +427,9 @@ a:hover .status-badge .ant-badge-count {
 }
 
 .tool-button>.anticon,
-.primary-button>.anticon {
+.primary-button>.anticon,
+.tool-button>.update-indicator,
+.primary-button>.update-indicator {
   font-size: var(--control-icon-size);
 }
 
@@ -611,39 +588,52 @@ a:hover .status-badge .ant-badge-count {
 }
 
 .update-indicator {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 12px;
-  height: 12px;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
   flex-shrink: 0;
-  color: var(--status-accent);
-  font-size: 12px;
   line-height: 1;
 }
 
-.update-indicator-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--status-accent);
+.update-icon {
+  display: block;
+  width: 1em;
+  height: 1em;
+  overflow: visible;
 }
 
-.settings-update-icon {
-  display: inline-flex;
-  position: relative;
+.update-progress-arc {
+  transition: stroke-dashoffset 0s;
 }
 
-.settings-update-icon>.update-indicator {
-  position: absolute;
-  top: -6px;
-  right: -7px;
-  border-radius: 50%;
-  background: var(--canvas);
+@media (prefers-reduced-motion: no-preference) {
+  .update-progress-arc {
+    transition: stroke-dashoffset 300ms cubic-bezier(.4, 0, .2, 1);
+  }
+}
+
+.update-spin-arc {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: update-spin 900ms linear infinite;
+}
+
+@keyframes update-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes update-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .update-indicator .anticon-spin {
+  .update-spin-arc,
+  .rail-button.rail-update,
+  .login-footer .action-button.login-update {
     animation: none;
   }
 }

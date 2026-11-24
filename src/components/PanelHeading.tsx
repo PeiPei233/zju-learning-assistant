@@ -1,5 +1,5 @@
 import { useContext, type ReactNode } from 'react';
-import { Tooltip } from 'antd';
+import ActionTooltip from './ActionTooltip';
 import { PanelContext } from '../context/PanelContext';
 import PanelIcon from './PanelIcon';
 
@@ -7,8 +7,8 @@ export default function PanelHeading({ children, className = '' }: { children: R
   const { collapsed, toggle } = useContext(PanelContext);
   return <div className={`panel-heading ${className}`}>
     {children}
-    {collapsed && <Tooltip title="固定展开侧栏">
+    {collapsed && <ActionTooltip title="固定展开侧栏">
       <button className="panel-pin icon-button" aria-label="固定展开侧栏" onClick={toggle}><PanelIcon collapsed={false} /></button>
-    </Tooltip>}
+    </ActionTooltip>}
   </div>;
 }

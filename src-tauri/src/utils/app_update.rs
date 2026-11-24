@@ -417,7 +417,7 @@ async fn download_inner(window: &Window, state: &AppUpdateState) -> Result<()> {
             update.no_proxy = false;
         }
         let mut downloaded = 0;
-        let mut last_emit = Instant::now();
+        let mut last_emit: Option<Instant> = None;
         let _ = window.emit(
             "app-update-progress",
             UpdateProgress {
@@ -429,10 +429,14 @@ async fn download_inner(window: &Window, state: &AppUpdateState) -> Result<()> {
             .download(
                 |length, total| {
                     downloaded += length as u64;
-                    if last_emit.elapsed() >= Duration::from_millis(150) {
+                    let should_emit = match last_emit {
+                        None => true,
+                        Some(last) => last.elapsed() >= Duration::from_millis(100),
+                    };
+                    if should_emit {
                         let _ = window
                             .emit("app-update-progress", UpdateProgress { downloaded, total });
-                        last_emit = Instant::now();
+                        last_emit = Some(Instant::now());
                     }
                 },
                 || {},

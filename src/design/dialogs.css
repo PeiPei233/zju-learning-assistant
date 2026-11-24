@@ -7,7 +7,8 @@
 .desktop-modal .ant-modal-confirm-title { color: var(--text); font-size: var(--font-size-lg); line-height: 24px; font-weight: 600; }
 .desktop-modal .ant-modal-close { top: 19px; inset-inline-end: 19px; width: 28px; height: 28px; border-radius: 6px; color: var(--muted); }
 .desktop-modal .ant-modal-body { max-height: calc(100dvh - 220px); overflow-y: auto; }
-.desktop-modal .ant-modal-footer { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.desktop-modal .ant-modal-body:has(+ .ant-modal-footer) { padding-bottom: 20px; }
+.desktop-modal .ant-modal-footer { margin-top: 0; padding-top: 16px; border-top: 1px solid var(--line); }
 .desktop-confirm .ant-modal-body { max-height: calc(100dvh - 100px); overflow: visible; }
 .desktop-confirm .ant-modal-confirm-content { color: var(--muted); font-size: var(--font-size-base); line-height: 1.7; margin-top: 10px; }
 .desktop-confirm .ant-modal-confirm-btns { margin-top: 24px; }

@@ -7,7 +7,8 @@ import FileTypeIcon from '../../components/FileTypeIcon';
 import ActionButton from '../../components/ActionButton';
 import Workspace from '../../components/Workspace';
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Select, Switch, Tooltip } from 'antd';
+import { Button, Select, Switch } from 'antd';
+import ActionTooltip from '../../components/ActionTooltip';
 import { DownloadOutlined, LoadingOutlined, ReloadOutlined } from '@ant-design/icons';
 import { invoke } from '../../bridge'
 import ResourceList from '../../components/ResourceList'
@@ -165,14 +166,14 @@ export default function Learning({
     setSelectedCourseKeys([])
   };
 
-  const retryControl = (kind: 'years' | 'semesters', selectedName?: string) => <Tooltip
+  const retryControl = (kind: 'years' | 'semesters', selectedName?: string) => <ActionTooltip
     title={loading[kind] ? null : `点击重新获取${kind === 'years' ? '学年' : '学期'}`}>
     <Button className="course-filter-retry" disabled={loading[kind]} aria-busy={loading[kind]}
       aria-label={`重新获取${kind === 'years' ? '学年' : '学期'}`} onClick={() => void loadCourses(kind)}>
       <span className="course-filter-status">{selectedName || (loading[kind] ? '正在获取…' : '加载失败')}</span>
       {loading[kind] ? <LoadingOutlined spin aria-hidden="true" /> : <ReloadOutlined aria-hidden="true" />}
     </Button>
-  </Tooltip>;
+  </ActionTooltip>;
 
   return <Workspace headerless title="学在浙大" panel={<>
     <PanelHeading><h2>学在浙大</h2></PanelHeading>

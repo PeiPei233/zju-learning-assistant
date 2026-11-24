@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Tooltip } from 'antd';
 import type { TooltipRef } from 'antd/es/tooltip';
+import ActionTooltip from './ActionTooltip';
 import PanelIcon from './PanelIcon';
 
 import { PanelContext } from '../context/PanelContext';
@@ -75,10 +76,10 @@ export default function Workspace({ title, panel, children, actions, footer, hea
         }} /></Tooltip>}
     <main className="workspace-main" aria-label={title}>
       <header className={`workspace-header ${headerless ? 'workspace-header-minimal' : ''}`}>
-        <Tooltip title={collapsed ? '展开侧栏' : '收起侧栏'}>
+        <ActionTooltip title={collapsed ? '展开侧栏' : '收起侧栏'}>
           <button className="icon-button workspace-toggle" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} aria-expanded={!collapsed}
             onClick={toggle}><PanelIcon collapsed={collapsed && !floating} /></button>
-        </Tooltip>
+        </ActionTooltip>
         {!headerless && <h1>{title}</h1>}<div className="header-actions">{actions}</div>
       </header>
       <div className="workspace-body"><div className="workspace-content">{children}</div></div>
