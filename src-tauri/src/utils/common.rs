@@ -7,7 +7,10 @@ use num::BigUint;
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref};
 use regex::Regex;
 use serde_json::{json, Value};
-use std::{io::Write, path::Path};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 use tauri::{AppHandle, Emitter, Window};
 use tauri_plugin_dialog::DialogExt;
@@ -19,6 +22,169 @@ use {
     std::process::Command,
     tauri::{path::BaseDirectory, Manager},
 };
+
+const MAX_COMPONENT_BYTES: usize = 240;
+
+fn trim_component(value: &str) -> &str {
+    value
+        .trim_start()
+        .trim_end_matches(|c: char| c.is_whitespace() || c == '.')
+}
+
+fn clean_component(value: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .map(|c| {
+            if c.is_control() || "<>:\"/\\|?*".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    trim_component(&cleaned).to_owned()
+}
+
+fn shorten_component(value: &str, mut max_bytes: usize) -> &str {
+    max_bytes = max_bytes.min(value.len());
+    while !value.is_char_boundary(max_bytes) {
+        max_bytes -= 1;
+    }
+    trim_component(&value[..max_bytes])
+}
+
+fn neutralize_device_name(mut value: String) -> String {
+    let stem = value.split('.').next().unwrap_or_default();
+    let upper = stem.trim_end().to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || matches!(
+            upper
+                .strip_prefix("COM")
+                .or_else(|| upper.strip_prefix("LPT")),
+            Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+        )
+    {
+        value.insert(stem.len(), '_');
+    }
+    value
+}
+
+pub(crate) fn sanitize_path_component(value: &str) -> String {
+    let cleaned = clean_component(value);
+    neutralize_device_name(shorten_component(&cleaned, MAX_COMPONENT_BYTES - 1).to_owned())
+}
+
+pub(crate) fn classroom_paths(
+    course_dir: &str,
+    course_name: &str,
+    sub_name: &str,
+) -> (PathBuf, String, PathBuf) {
+    let sub_name = sanitize_path_component(sub_name);
+    let sub_name = if sub_name.is_empty() {
+        "未命名课堂"
+    } else {
+        &sub_name
+    };
+    let sub_dir = Path::new(course_dir).join(sub_name);
+    // The component cap leaves room for all PDF, subtitle, and AI summary suffixes.
+    let course_name = sanitize_path_component(course_name);
+    let file_stem = if course_name.is_empty() {
+        sub_name.to_owned()
+    } else {
+        sanitize_path_component(&format!("{course_name}-{sub_name}"))
+    };
+    let pdf_path = sub_dir.join(format!("{file_stem}.pdf"));
+    (sub_dir, file_stem, pdf_path)
+}
+
+pub(crate) fn sanitize_file_name(file_name: &str) -> String {
+    let cleaned = neutralize_device_name(clean_component(file_name));
+    if cleaned.is_empty() {
+        return "未命名课件".to_owned();
+    }
+    if cleaned
+        .strip_suffix(".preview.pdf")
+        .is_some_and(|stem| trim_component(stem).is_empty())
+    {
+        return "未命名课件.preview.pdf".to_owned();
+    }
+    if cleaned.len() <= MAX_COMPONENT_BYTES {
+        return cleaned;
+    }
+
+    let extension_start = cleaned
+        .strip_suffix(".preview.pdf")
+        .map(str::len)
+        .or_else(|| cleaned.rfind('.'))
+        .filter(|&index| index > 0 && cleaned.len() - index < MAX_COMPONENT_BYTES - 1);
+    if let Some(index) = extension_start {
+        let (stem, extension) = cleaned.split_at(index);
+        let budget = MAX_COMPONENT_BYTES - extension.len() - 1;
+        let stem = shorten_component(stem, budget);
+        let stem = if stem.is_empty() {
+            let fallback = shorten_component("未命名课件", budget);
+            if fallback.is_empty() {
+                "_"
+            } else {
+                fallback
+            }
+        } else {
+            stem
+        };
+        return neutralize_device_name(format!("{stem}{extension}"));
+    }
+    let shortened = sanitize_path_component(&cleaned);
+    if shortened.is_empty() {
+        "未命名课件".to_owned()
+    } else {
+        shortened
+    }
+}
+
+pub(crate) fn course_folder_name(
+    format: &str,
+    course_name: &str,
+    teacher_name: &str,
+    term_name: &str,
+) -> String {
+    let course = sanitize_path_component(course_name);
+    let course = if course.is_empty() {
+        "未命名课程"
+    } else {
+        &course
+    };
+    let teacher = sanitize_path_component(teacher_name);
+    let term = sanitize_path_component(&term_name.replace(['—', '–'], "-"));
+    let (term, teacher) = match format {
+        "course_teacher" => ("", teacher.as_str()),
+        "term_course" => (term.as_str(), ""),
+        "term_course_teacher" => (term.as_str(), teacher.as_str()),
+        _ => ("", ""),
+    };
+    let segments = [term, course, teacher];
+    let present: Vec<_> = segments.into_iter().filter(|s| !s.is_empty()).collect();
+    let joined = present.join("-");
+    if joined.len() <= MAX_COMPONENT_BYTES {
+        return joined;
+    }
+    // Share the available space across long segments while preserving shorter segments.
+    let separators = present.len() - 1;
+    let mut budget = (MAX_COMPONENT_BYTES - separators) / present.len();
+    let spare: usize = present.iter().map(|s| budget.saturating_sub(s.len())).sum();
+    let long_count = present.iter().filter(|s| s.len() > budget).count();
+    budget += spare / long_count;
+    let [term, course, teacher] = segments.map(|segment| shorten_component(segment, budget));
+    let course = if course.is_empty() {
+        "未命名课程"
+    } else {
+        course
+    };
+    [term, course, teacher]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
 
 // reference:
 // https://github.com/typst/pdf-writer/blob/main/examples/image.rs
@@ -43,16 +209,15 @@ pub fn images_to_pdf(
         content_ids.push(Ref::new((index + 1) as i32 * 4 + 4));
 
         let image_path = Path::new(path);
-        let data = std::fs::read(image_path).unwrap();
+        let data = std::fs::read(image_path)?;
         let format = image::guess_format(&data).map_err(|e| e.to_string())?;
         let dynamic = image::load_from_memory(&data).map_err(|e| e.to_string())?;
 
         let (filter, encoded, mask) = match format {
-            ImageFormat::Jpeg => {
-                assert!(dynamic.color() == ColorType::Rgb8);
+            ImageFormat::Jpeg if dynamic.color() == ColorType::Rgb8 => {
                 (Filter::DctDecode, data, None)
             }
-            ImageFormat::Png => {
+            ImageFormat::Png | ImageFormat::Jpeg => {
                 let level = CompressionLevel::DefaultLevel as u8;
                 let encoded = compress_to_vec_zlib(dynamic.to_rgb8().as_raw(), level);
                 let mask = dynamic.color().has_alpha().then(|| {
@@ -199,7 +364,7 @@ pub fn format_srt_timestamp(seconds: u64) -> String {
     format!("{:02}:{:02}:{:02},000", hours, minutes, secs)
 }
 
-pub async fn save_subtitle(
+pub fn save_subtitle(
     contents: &Vec<SubtitleContent>,
     base_path: &Path,
     file_stem: &str,
@@ -299,9 +464,7 @@ pub async fn save_subtitle(
             }
         }
 
-        tokio::fs::write(&file_path, file_content)
-            .await
-            .map_err(|e| format!("保存字幕失败: {}", e))?;
+        std::fs::write(&file_path, file_content).map_err(|e| format!("保存字幕失败: {}", e))?;
         info!("Saved subtitle success: {:?}", file_path);
     }
     Ok(())
@@ -492,6 +655,7 @@ pub async fn summarize_subtitle(
             downloaded_size: 60,
             total_size: 100,
             msg: "正在进行 AI 总结...".to_string(),
+            saved_path: None,
         },
     );
 
@@ -566,9 +730,7 @@ pub async fn summarize_subtitle(
     let file_name = format!("{}-AI总结.md", file_stem);
     let file_path = base_path.join(&file_name);
 
-    tokio::fs::write(&file_path, summary_text)
-        .await
-        .map_err(|e| format!("写入总结文件失败: {}", e))?;
+    std::fs::write(&file_path, summary_text).map_err(|e| format!("写入总结文件失败: {}", e))?;
     info!("AI 总结已保存: {:?}", file_path);
 
     // 发送进度提示：完成
@@ -581,6 +743,7 @@ pub async fn summarize_subtitle(
             downloaded_size: 100,
             total_size: 100,
             msg: "AI 总结完成".to_string(),
+            saved_path: None,
         },
     );
 

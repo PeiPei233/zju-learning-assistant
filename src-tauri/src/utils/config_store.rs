@@ -100,6 +100,16 @@ fn validate(config: &Config) -> Result<(), String> {
     if !["system", "light", "dark"].contains(&config.theme.as_str()) {
         return Err("无效的外观模式".into());
     }
+    if ![
+        "course",
+        "course_teacher",
+        "term_course",
+        "term_course_teacher",
+    ]
+    .contains(&config.course_folder_format.as_str())
+    {
+        return Err("无效的课程文件夹命名方式".into());
+    }
     if config.max_concurrent_tasks == 0 {
         return Err("最大并行下载任务数必须大于零".into());
     }

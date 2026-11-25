@@ -25,6 +25,14 @@ export interface Progress {
   downloaded_size: number
   total_size: number
   msg: string
+  saved_path: string | null
+}
+
+export interface ClassroomCourse {
+  course_id: number
+  course_name: string
+  lecturer_name: string
+  term_name: string
 }
 
 export interface Subject {
@@ -41,8 +49,11 @@ export interface CalDavCalendar {
   url: string; name: string; components: string[];
 }
 
+export type CourseFolderFormat = 'course' | 'course_teacher' | 'term_course' | 'term_course_teacher';
+
 export class Config {
   save_path!: string
+  course_folder_format!: CourseFolderFormat;
   to_pdf!: boolean
   auto_download!: boolean
   excluded_upload_extensions!: string[]
@@ -81,7 +92,7 @@ export class Config {
   llm_hide_think_tag!: boolean
 
   constructor(config?: Partial<Config>) {
-    Object.assign(this, { theme: 'system', ding_secret: '', score_auto_sync: true, todo_auto_sync: true, score_system_notification: true, score_ding_notification: false, todo_system_notification: true, todo_ding_notification: false, todo_reminder_minutes: [60], excluded_upload_extensions: [], auto_open_download_list: false, auto_select_all_courseware: true, caldav_server: '', caldav_username: '', caldav_password: '', caldav_calendar: '', caldav_task_list: '' }, config);
+    Object.assign(this, { theme: 'system', course_folder_format: 'course', ding_secret: '', score_auto_sync: true, todo_auto_sync: true, score_system_notification: true, score_ding_notification: false, todo_system_notification: true, todo_ding_notification: false, todo_reminder_minutes: [60], excluded_upload_extensions: [], auto_open_download_list: false, auto_select_all_courseware: true, caldav_server: '', caldav_username: '', caldav_password: '', caldav_calendar: '', caldav_task_list: '' }, config);
   }
 
   clone(): Config {

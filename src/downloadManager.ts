@@ -7,6 +7,7 @@ export class Task {
   runId: string
   name: string
   path: string
+  savedPath: string | null = null
   totalSize: number
   downloadedSize: number
   status: string
@@ -37,6 +38,7 @@ export class Task {
 
   public async start(): Promise<any> {
     this.runId = crypto.randomUUID()
+    this.savedPath = null
     this.startTime = Date.now()
     this.lastUpdateTime = this.startTime
     this.downloadedSize = 0
@@ -49,6 +51,7 @@ export class Task {
   }
 
   public updateProgress(progress: Progress): void {
+    if (progress.saved_path !== null) this.savedPath = progress.saved_path
     if (this.status !== 'canceling' || ['done', 'failed', 'canceled'].includes(progress.status)) this.status = progress.status
     this.totalSize = progress.downloaded_size > progress.total_size ? 0 : progress.total_size
     this.name = progress.file_name
@@ -143,6 +146,7 @@ export class LearningTask extends Task {
   }
 
   async openFile(folder: boolean): Promise<string> {
+    if (this.savedPath !== null) return invoke('open_file', { path: this.savedPath, folder })
     // Keep the original file name for retries.
     return invoke('open_file_upload', { upload: { ...this.upload, file_name: this.name }, folder })
   }
@@ -199,6 +203,7 @@ export class ClassroomTask extends Task {
   }
 
   async openFile(folder: boolean): Promise<string> {
+    if (this.savedPath !== null) return invoke('open_file', { path: this.savedPath, folder })
     return invoke('open_file_ppts', { subject: this.subject, folder })
   }
 

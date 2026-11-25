@@ -1,5 +1,10 @@
 import { setPreviewBackend } from '../bridge';
+import type { ClassroomCourse, LearningCourse } from '../model';
 import { courses, uploads, subjects, classroomCourses, classroomSubjects, scores, makePreviewScores, makePreviewTodos, defaultConfig } from './fixtures';
+
+const academicYears = [{ id: 1, name: '2026—2027', sort: 2 }, { id: 2, name: '2025—2026', sort: 1 }];
+const semesters = [{ id: 1, name: '2026-2027秋冬', sort: 2, academic_year_id: 1 }, { id: 2, name: '2026-2027春夏', sort: 1, academic_year_id: 1 }];
+const previewPathComponent = (name: string) => name.replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').trimStart().replace(/[\s.]+$/u, '');
 
 /** Only installed by the dev-only bootstrap. Never falls through to the real backend. */
 export function installPreview() {
@@ -7,6 +12,28 @@ export function installPreview() {
   const failedCommands = new Set<string>();
   let updateDownloadCancelled = false;
   let config = structuredClone(defaultConfig);
+  const coursePath = (course: string, teacher: string, term = '') => {
+    const format = config.course_folder_format;
+    const segments = [
+      format.startsWith('term_') ? previewPathComponent(term.replace(/[—–]/g, '-')) : '',
+      previewPathComponent(course) || '未命名课程',
+      format.endsWith('_teacher') ? previewPathComponent(teacher) : '',
+    ];
+    return `${config.save_path.replace(/\/$/, '')}/${segments.filter(Boolean).join('-')}`;
+  };
+  const uploadsForCourses = (selectedCourses: LearningCourse[]) => {
+    const paths = new Map(selectedCourses.map(course => {
+      const teachers = [...new Set((course.instructors ?? []).map(teacher => teacher.name?.trim()).filter(Boolean))];
+      const teacher = teachers.length > 2 ? `${teachers.slice(0, 2).join('、')}等` : teachers.join('、');
+      const term = semesters.find(item => item.id === course.semester_id)?.name
+        ?? academicYears.find(item => item.id === course.academic_year_id)?.name;
+      return [course.id, coursePath(course.name, teacher, term)];
+    }));
+    return uploads.flatMap(item => {
+      const path = paths.get(item.course_id);
+      return path ? [{ ...item, path }] : [];
+    });
+  };
   const theme = new URLSearchParams(window.location.search).get('theme');
   if (theme === 'light' || theme === 'dark') config.theme = theme;
   let loggedIn = new URLSearchParams(window.location.search).get('page') !== 'login';
@@ -102,6 +129,7 @@ export function installPreview() {
       case 'set_config': {
         const next = { ...config, ...structuredClone(args.patch) };
         if (!['system', 'light', 'dark'].includes(next.theme)) throw new Error('无效的外观模式');
+        if (!['course', 'course_teacher', 'term_course', 'term_course_teacher'].includes(next.course_folder_format)) throw new Error('无效的课程文件夹命名方式');
         if (!next.ding_url.trim()) { next.score_ding_notification = false; next.todo_ding_notification = false; }
         if (![next.llm_api_base, next.llm_api_key, next.llm_model].every(value => value?.trim())) next.llm_enabled = false;
         if (next.todo_reminder_minutes.some((value: number) => ![15, 30, 60, 120, 1440].includes(value))) throw new Error('无效的待办提前提醒时间');
@@ -111,9 +139,9 @@ export function installPreview() {
         return structuredClone(config);
       }
       case 'get_courses': return structuredClone(courses);
-      case 'get_academic_year_list': return [{ id: 1, name: '2026—2027', sort: 2 }, { id: 2, name: '2025—2026', sort: 1 }];
-      case 'get_semester_list': return [{ id: 1, name: '2026-2027秋冬', sort: 2, academic_year_id: 1 }, { id: 2, name: '2026-2027春夏', sort: 1, academic_year_id: 1 }];
-      case 'get_uploads_list': return structuredClone(uploads.filter(item => (args.courses || []).some((course: { id: number }) => course.id === item.course_id)));
+      case 'get_academic_year_list': return structuredClone(academicYears);
+      case 'get_semester_list': return structuredClone(semesters);
+      case 'get_uploads_list': return uploadsForCourses(args.courses ?? []);
       case 'get_zdbk_score': {
         const count = Number(new URLSearchParams(window.location.search).get('scoreCount') ?? scores.length);
         return makePreviewScores(Number.isFinite(count) ? Math.max(0, Math.min(500, Math.floor(count))) : scores.length);
@@ -123,18 +151,34 @@ export function installPreview() {
         const scenario = new URLSearchParams(window.location.search).get('todos');
         return scenario === 'empty' ? [] : structuredClone(scenario === 'due' ? [{ ...previewTodos[0], end_time: nearDeadline }] : previewTodos);
       }
-      case 'get_range_subs': return structuredClone(subjects.filter(item => item.sub_name.slice(0, 10) >= args.startAt && item.sub_name.slice(0, 10) <= args.endAt));
+      case 'get_range_subs': return structuredClone(subjects
+        .filter(item => item.sub_name.slice(0, 10) >= args.startAt && item.sub_name.slice(0, 10) <= args.endAt)
+        .map(item => ({ ...item, path: coursePath(item.course_name, item.lecturer_name) })));
       case 'search_courses': return structuredClone(classroomCourses.filter(item => item.course_name.includes((args.courseName || '').trim()) && item.lecturer_name.includes((args.teacherName || '').trim())));
-      case 'get_course_all_sub_ppts': return structuredClone([...subjects, ...classroomSubjects].filter(item => args.courseIds.includes(item.course_id)));
+      case 'get_course_all_sub_ppts': {
+        const selectedCourses = new Map((args.courses as ClassroomCourse[]).map(course => [course.course_id, course]));
+        return structuredClone(classroomSubjects.flatMap(item => {
+          const course = selectedCourses.get(item.course_id);
+          if (!course) return [];
+          return [{ ...item, path: coursePath(course.course_name, course.lecturer_name.trim() || item.lecturer_name, course.term_name) }];
+        }));
+      }
       case 'start_download_upload': case 'start_download_ppts': {
         downloads.get(args.id)?.();
         return new Promise<void>(resolve => {
           let step = 0;
           const size = args.upload?.size || args.subject?.ppt_image_urls.length || 1;
-          const name = args.upload?.file_name || `${args.subject.course_name}-${args.subject.sub_name}`;
+          const subject = args.subject;
+          const lessonName = subject && (previewPathComponent(subject.sub_name) || '未命名课堂');
+          const name = args.upload
+            ? previewPathComponent(args.upload.file_name) || '未命名课件'
+            : `${subject.course_name}-${subject.sub_name}`;
+          const savedPath = args.upload
+            ? `${args.upload.path}/${name}`
+            : `${subject.path}/${lessonName}/${args.toPdf ? `${previewPathComponent(`${subject.course_name}-${lessonName}`)}.pdf` : 'ppt_images'}`;
           const timer = setInterval(async () => {
             step++;
-            await emit('download-progress', { id: args.id, status: step >= 6 ? 'done' : 'downloading', file_name: name, downloaded_size: Math.round(size * step / 6), total_size: size, msg: '' });
+            await emit('download-progress', { id: args.id, status: step >= 6 ? 'done' : 'downloading', file_name: name, downloaded_size: Math.round(size * step / 6), total_size: size, msg: '', saved_path: step >= 6 ? savedPath : null });
             if (step >= 6) { clearInterval(timer); downloads.delete(args.id); resolve(); }
           }, 600);
           downloads.set(args.id, () => { clearInterval(timer); downloads.delete(args.id); resolve(); });
@@ -164,6 +208,6 @@ export function installPreview() {
   });
   window.__ZJU_PREVIEW_DATA__ = ['courses', 'all'].includes(new URLSearchParams(window.location.search).get('failure') ?? '')
     ? { courses: [], uploads: [] }
-    : { courses, uploads };
+    : { courses, uploads: uploadsForCourses(courses) };
   return () => { downloads.forEach(cancel => cancel()); downloads.clear(); listeners.clear(); setPreviewBackend(); };
 }

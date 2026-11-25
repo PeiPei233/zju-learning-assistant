@@ -1,33 +1,32 @@
-use crate::model::{Config, Progress, Subject, Upload, VersionInfo};
+use crate::model::{ClassroomCourse, Config, Progress, Subject, Upload, VersionInfo};
 use crate::utils::{
-    export_todo_to_destination, images_to_pdf, normalize_llm_api_url, save_subtitle,
-    summarize_subtitle,
+    classroom_paths, course_folder_name, export_todo_to_destination, images_to_pdf,
+    normalize_llm_api_url, sanitize_file_name, save_subtitle, summarize_subtitle,
 };
-use crate::zju_assist::{SubtitleContent, ZjuAssist};
+use crate::zju_assist::ZjuAssist;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use dashmap::DashMap;
-use futures::TryStreamExt;
+use futures::{stream, StreamExt, TryStreamExt};
 use keyring::Entry;
 use log::{debug, info};
 use percent_encoding::percent_decode_str;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
-use std::{path::Path, process::Command, sync::Arc};
+use std::{collections::HashSet, fs, path::Path, process::Command, sync::Arc};
 #[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
+#[cfg(target_os = "windows")]
+use tauri_plugin_opener::OpenerExt;
 #[cfg(not(desktop))]
 use tauri_plugin_shell::ShellExt;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-
-#[cfg(target_os = "windows")]
-use std::os::windows::process::CommandExt;
 
 #[tauri::command]
 pub async fn login(
@@ -501,16 +500,62 @@ pub async fn get_uploads_list(
 ) -> Result<Vec<Upload>, String> {
     info!("get_uploads_list: {}", sync_upload);
     let zju_assist = state.lock().await.clone();
-    let save_path = config.lock().await.save_path.clone();
+    let (save_path, folder_format) = {
+        let config = config.lock().await;
+        (
+            config.save_path.clone(),
+            config.course_folder_format.clone(),
+        )
+    };
     let mut all_uploads = Vec::new();
     let mut tasks: Vec<JoinHandle<Result<Vec<Upload>, String>>> = Vec::new();
     for course in courses.as_array().unwrap() {
         let course_id = course["id"].as_i64().unwrap();
-        let course_name = course["name"].as_str().unwrap().replace("/", "-");
+        let course_name = course["name"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        let mut seen = HashSet::new();
+        let teachers: Vec<_> = course["instructors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|teacher| teacher["name"].as_str().map(str::trim))
+            .filter(|name| !name.is_empty() && seen.insert(*name))
+            .take(3)
+            .collect();
+        let teacher_name = if teachers.len() > 2 {
+            format!("{}等", teachers[..2].join("、"))
+        } else {
+            teachers.join("、")
+        };
+        let semester_id = course["semester_id"].as_i64();
+        let academic_year_id = course["academic_year_id"].as_i64();
         debug!("get_uploads_list: course - {} {}", course_id, course_name);
         let zju_assist = zju_assist.clone();
         let save_path = save_path.clone();
+        let folder_format = folder_format.clone();
         tasks.push(tokio::task::spawn(async move {
+            let term_name = if matches!(
+                folder_format.as_str(),
+                "term_course" | "term_course_teacher"
+            ) {
+                zju_assist
+                    .course_term_name(semester_id, academic_year_id)
+                    .await
+            } else {
+                String::new()
+            };
+            let path = Path::new(&save_path)
+                .join(course_folder_name(
+                    &folder_format,
+                    &course_name,
+                    &teacher_name,
+                    &term_name,
+                ))
+                .to_string_lossy()
+                .into_owned();
             let mut uploads = Vec::new();
             let activities_uploads = zju_assist
                 .get_activities_uploads(course_id)
@@ -520,11 +565,6 @@ pub async fn get_uploads_list(
                 let id = upload["id"].as_i64().unwrap();
                 let reference_id = upload["reference_id"].as_i64().unwrap();
                 let file_name = upload["name"].as_str().unwrap().to_string();
-                let path = Path::new(&save_path)
-                    .join(&course_name)
-                    .to_str()
-                    .unwrap()
-                    .to_string();
                 let size = upload["size"].as_u64().unwrap_or(1000);
                 debug!(
                     "get_uploads_list: uploads - {} {} {} {} {}",
@@ -536,7 +576,7 @@ pub async fn get_uploads_list(
                     reference_id,
                     file_name,
                     course_name: course_name.clone(),
-                    path,
+                    path: path.clone(),
                     size,
                     activity_id: upload["activity_id"].as_i64(),
                     allow_private_wps_office_view: upload["allow_private_wps_office_view"]
@@ -554,24 +594,12 @@ pub async fn get_uploads_list(
     }
 
     if sync_upload {
-        // remove files that already downloaded
-        let mut sync_uploads = Vec::new();
-        for upload in all_uploads.iter() {
-            let filepath = Path::new(&upload.path)
-                .join(&upload.file_name)
-                .to_str()
-                .unwrap()
-                .to_string();
-            // if path not exists, or size not match, then download
-            let original_exists = Path::new(&filepath)
+        all_uploads.retain(|upload| {
+            let filepath = Path::new(&upload.path).join(sanitize_file_name(&upload.file_name));
+            !filepath
                 .metadata()
-                .map(|metadata| metadata.len() == upload.size)
-                .unwrap_or(false);
-            if !original_exists {
-                sync_uploads.push(upload.clone());
-            }
-        }
-        all_uploads = sync_uploads;
+                .is_ok_and(|metadata| metadata.is_file() && metadata.len() == upload.size)
+        });
     }
 
     Ok(all_uploads)
@@ -588,341 +616,177 @@ pub async fn start_download_upload(
 ) -> Result<(), String> {
     info!("download_upload: {} {}", id, upload.file_name);
 
-    // Register before waiting for authentication or network responses.
     let download_state = CancellationToken::new();
     state.insert(id.clone(), download_state.clone());
-    let task_id = id.clone();
+    let emit =
+        |status: &str, file_name: &str, downloaded_size, total_size, msg: &str, saved_path| {
+            let _ = window.emit(
+                "download-progress",
+                Progress {
+                    id: id.clone(),
+                    status: status.to_owned(),
+                    file_name: file_name.to_owned(),
+                    downloaded_size,
+                    total_size,
+                    msg: msg.to_owned(),
+                    saved_path,
+                },
+            );
+        };
+    let mut file_name = sanitize_file_name(&upload.file_name);
+    let mut current_size = 0;
+    let mut total_size = 0;
     let result = async {
-        let (res, is_preview) = tokio::select! {
+        let (response, is_preview) = tokio::select! {
             biased;
-            _ = download_state.cancelled() => {
-                window.emit("download-progress", Progress {
-                    id: id.clone(), status: "canceled".into(),
-                    file_name: upload.file_name.clone(), msg: "已取消".into(),
-                    ..Progress::default()
-                }).map_err(|error| error.to_string())?;
-                return Ok(());
-            }
+            _ = download_state.cancelled() => return Ok(None),
             result = async {
-                let zju_assist = zju_assist.lock().await.clone();
-
-                let res = zju_assist
-                    .get_uploads_response(upload.id, upload.reference_id)
-                    .await;
-                let response = match res {
-                    Ok(res) => (res, false),
+                let client = zju_assist.lock().await.clone();
+                match client.get_uploads_response(upload.id, upload.reference_id).await {
+                    Ok(response) => Ok((response, false)),
                     Err(_) if upload.allow_private_wps_office_view => {
-                        info!(
-                            "download_upload: fallback to WPS original download {}",
-                            upload.id
-                        );
-                        let activity_id = upload
-                            .activity_id
-                            .ok_or_else(|| "缺少课件所属活动，请刷新课件列表后重试".to_string())?;
-                        let res = crate::utils::wps::download(
-                            &zju_assist,
-                            upload.id,
-                            activity_id,
-                            crate::utils::wps::DownloadMode::Original,
-                        )
-                        .await;
-                        match res {
-                            Ok(res) => (res, false),
+                        use crate::utils::wps::{download, DownloadMode};
+
+                        let activity_id = upload.activity_id
+                            .ok_or("缺少课件所属活动，请刷新课件列表后重试")?;
+                        match download(&client, upload.id, activity_id, DownloadMode::Original).await {
+                            Ok(response) => Ok((response, false)),
                             Err(_) => {
-                                info!("download_upload: fallback to WPS preview PDF {}", upload.id);
-                                if !download_state.is_cancelled() {
-                                    let _ = window.emit(
-                                        "download-progress",
-                                        Progress {
-                                            id: id.clone(),
-                                            status: "downloading".to_string(),
-                                            file_name: crate::utils::wps::preview_file_name(&upload.file_name),
-                                            msg: "正在导出预览版 PDF".to_string(),
-                                            ..Progress::default()
-                                        },
-                                    );
-                                }
-                                let res = crate::utils::wps::download(
-                                    &zju_assist,
-                                    upload.id,
-                                    activity_id,
-                                    crate::utils::wps::DownloadMode::PreviewPdf,
-                                )
-                                .await
-                                .map_err(|err| err.to_string())?;
-                                (res, true)
+                                let preview_name = sanitize_file_name(&format!("{}.preview.pdf", upload.file_name));
+                                emit("downloading", &preview_name, 0, 0, "正在导出预览版 PDF", None);
+                                let response = download(&client, upload.id, activity_id, DownloadMode::PreviewPdf)
+                                    .await
+                                    .map_err(|error| error.to_string())?;
+                                Ok((response, true))
                             }
                         }
                     }
-                    Err(err) => return Err(err.to_string()),
-                };
-                Ok::<_, String>(response)
+                    Err(error) => Err(error.to_string()),
+                }
             } => result?,
         };
-        let completion_message = if is_preview {
-            "预览版 PDF（非原文件）"
+
+        if !response.status().is_success() {
+            return Err(format!("下载失败（HTTP {}）", response.status().as_u16()));
+        }
+        let (name, completion_message) = if is_preview {
+            (
+                format!("{}.preview.pdf", upload.file_name),
+                "预览版 PDF（非原文件）",
+            )
         } else {
-            "下载完成"
+            let name = response
+                .url()
+                .query()
+                .and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("name=")))
+                .map(|name| percent_decode_str(name).decode_utf8_lossy().into_owned())
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| upload.file_name.clone());
+            (name, "下载完成")
         };
+        file_name = sanitize_file_name(&name);
+        let response_length = response.content_length();
+        total_size = response_length.unwrap_or(if is_preview { 0 } else { upload.size });
+        let dir = Path::new(&upload.path);
+        let filepath = dir.join(&file_name);
 
         if download_state.is_cancelled() {
-            state.remove(&id);
-            window
-                .emit(
-                    "download-progress",
-                    Progress {
-                        id,
-                        status: "canceled".to_string(),
-                        file_name: upload.file_name,
-                        msg: "已取消".to_string(),
-                        ..Progress::default()
-                    },
-                )
-                .unwrap();
-            return Ok(());
+            return Ok(None);
         }
-
-        if !res.status().is_success() {
-            debug!(
-                "download_upload: fail {} {} {} {} {}",
-                upload.id,
-                upload.reference_id,
-                upload.file_name,
-                upload.path,
-                res.status()
-            );
-            state.remove(&id);
-            return Err("下载失败".to_string());
-        }
-
-        // create father dir if not exists
-        std::fs::create_dir_all(Path::new(&upload.path)).map_err(|e| e.to_string())?;
-
-        let response_length = res.content_length();
-        let content_length = response_length.unwrap_or(if is_preview { 0 } else { upload.size });
-        let mut file_name = upload.file_name.clone();
-        let url = res.url().to_string();
-        if is_preview {
-            file_name = crate::utils::wps::preview_file_name(&upload.file_name);
-        } else if let Some(start) = url.find("name=") {
-            let start = start + 5;
-            let end = url[start..].find("&").unwrap_or(url.len() - start);
-            file_name = percent_decode_str(&url[start..start + end])
-                .decode_utf8_lossy()
-                .to_string();
-        }
-        let filepath = Path::new(&upload.path).join(&file_name);
-
-        info!("download_upload - filepath: {:?}", filepath);
-
-        // if path exists, and size match, then skip
         if sync_upload
-            && (!is_preview || content_length > 0)
-            && filepath.exists()
-            && filepath.metadata().unwrap().len() == content_length
+            && (!is_preview || total_size > 0)
+            && filepath.metadata().is_ok_and(|metadata| metadata.is_file() && metadata.len() == total_size)
         {
-            debug!(
-                "download_upload: skip {} {} {} {}",
-                upload.id, upload.reference_id, upload.file_name, upload.path
-            );
-            window
-                .emit(
-                    "download-progress",
-                    Progress {
-                        id: id.clone(),
-                        status: "done".to_string(),
-                        file_name: file_name.clone(),
-                        downloaded_size: content_length,
-                        total_size: content_length,
-                        msg: completion_message.to_string(),
-                    },
-                )
-                .unwrap();
-            info!(
-                "download_upload: done {} {} {} {}",
-                upload.id, upload.reference_id, upload.file_name, upload.path
-            );
-            return Ok(());
+            current_size = total_size;
+            return Ok(Some((filepath, completion_message)));
         }
-        debug!(
-            "download_upload: stream {} {} {} {:?}",
-            upload.id, upload.reference_id, upload.file_name, filepath
-        );
-        let mut file = tokio::fs::File::create(filepath.clone())
+
+        fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+        let mut file = tokio::fs::File::create(&filepath)
             .await
-            .map_err(|e| e.to_string())?;
-
-        let result = tokio::task::spawn(async move {
-            let mut current_size: u64 = 0;
-            let mut last_emit: Option<Instant> = None;
-            let mut stream = res.bytes_stream();
+            .map_err(|error| error.to_string())?;
+        let streamed: Result<bool, String> = async {
+            let mut stream = response.bytes_stream();
             let mut signature = Vec::new();
+            let mut last_emit: Option<Instant> = None;
             loop {
-                let res = tokio::select! {
+                let chunk = tokio::select! {
                     biased;
-                    _ = download_state.cancelled() => Ok(None),
-                    result = stream.try_next() => result.map_err(|e| e.to_string()),
+                    _ = download_state.cancelled() => return Ok(false),
+                    result = stream.try_next() => result.map_err(|error| error.to_string())?,
                 };
-                let res = res.and_then(|item| {
-                    if is_preview && !download_state.is_cancelled() {
-                        if let Some(chunk) = &item {
-                            signature.extend(chunk.iter().take(5 - signature.len()).copied());
-                        }
-                        if (signature.len() == 5 && signature != b"%PDF-")
-                            || (item.is_none()
-                                && (signature != b"%PDF-"
-                                    || response_length.is_some_and(|size| size != current_size)))
-                        {
-                            return Err("下载文件无效或不完整".to_string());
-                        }
+                let Some(chunk) = chunk else { break };
+                if is_preview && signature.len() < 5 {
+                    signature.extend(chunk.iter().take(5 - signature.len()).copied());
+                    if !b"%PDF-".starts_with(&signature) {
+                        return Err("下载文件无效或不完整".to_owned());
                     }
-                    Ok(item)
-                });
-                let res = if matches!(&res, Ok(None)) && !download_state.is_cancelled() {
-                    file.flush().await.map(|_| None).map_err(|e| e.to_string())
-                } else {
-                    res
-                };
-                if let Err(err) = res {
-                    window
-                        .emit(
-                            "download-progress",
-                            Progress {
-                                id: id.clone(),
-                                status: "failed".to_string(),
-                                file_name: file_name.clone(),
-                                downloaded_size: current_size,
-                                total_size: content_length,
-                                msg: "下载失败".to_string(),
-                            },
-                        )
-                        .unwrap();
-                    info!(
-                        "download_upload: fail {} {} {} {}: {}",
-                        upload.id, upload.reference_id, upload.file_name, upload.path, err
-                    );
-                    // clean up
-                    drop(file);
-                    let res = tokio::fs::remove_file(&filepath.clone())
-                        .await
-                        .map_err(|e| e.to_string());
-                    if let Err(err) = res {
-                        debug!("download_upload: clean up fail: {}", err);
-                    }
-                    return;
                 }
 
-                if download_state.is_cancelled() {
-                    window
-                        .emit(
-                            "download-progress",
-                            Progress {
-                                id: id.clone(),
-                                status: "canceled".to_string(),
-                                file_name: file_name.clone(),
-                                downloaded_size: current_size,
-                                total_size: content_length,
-                                msg: "已取消".to_string(),
-                            },
-                        )
-                        .unwrap();
-                    // clean up
-                    drop(file);
-                    let res = tokio::fs::remove_file(&filepath.clone())
-                        .await
-                        .map_err(|e| e.to_string());
-                    if let Err(err) = res {
-                        debug!("download_upload: clean up fail: {}", err);
-                    }
-                    return;
-                }
-                let item = res.unwrap();
-                if item.is_none() {
-                    break;
-                }
-                let chunk = item.unwrap();
+                file.write_all(&chunk).await.map_err(|error| format!("写入文件失败：{error}"))?;
                 current_size += chunk.len() as u64;
-                let res = file.write_all(&chunk).await.map_err(|e| e.to_string());
-                if let Err(err) = res {
-                    window
-                        .emit(
-                            "download-progress",
-                            Progress {
-                                id: id.clone(),
-                                status: "failed".to_string(),
-                                file_name: file_name.clone(),
-                                downloaded_size: current_size,
-                                total_size: content_length,
-                                msg: "写入文件失败".to_string(),
-                            },
-                        )
-                        .unwrap();
-                    info!(
-                        "download_upload: fail {} {} {} {} {}",
-                        upload.id, upload.reference_id, upload.file_name, upload.path, err
-                    );
-                    // clean up
-                    drop(file);
-                    let res = tokio::fs::remove_file(&filepath.clone())
-                        .await
-                        .map_err(|e| e.to_string());
-                    if let Err(err) = res {
-                        debug!("download_upload: clean up fail: {}", err);
-                    }
-                    return;
-                }
-
-                let should_emit = match last_emit {
-                    None => true,
-                    Some(last) => last.elapsed() >= Duration::from_millis(100),
-                };
-                if should_emit {
-                    window
-                        .emit(
-                            "download-progress",
-                            Progress {
-                                id: id.clone(),
-                                status: "downloading".to_string(),
-                                file_name: file_name.clone(),
-                                downloaded_size: current_size,
-                                total_size: content_length,
-                                msg: "".to_string(),
-                            },
-                        )
-                        .unwrap();
+                if last_emit.is_none_or(|last| last.elapsed() >= Duration::from_millis(100)) {
+                    emit("downloading", &file_name, current_size, total_size, "", None);
                     last_emit = Some(Instant::now());
                 }
             }
-            drop(file);
-            let content_length = if is_preview {
-                current_size
-            } else {
-                content_length
-            };
-            window
-                .emit(
-                    "download-progress",
-                    Progress {
-                        id: id.clone(),
-                        status: "done".to_string(),
-                        file_name: file_name.clone(),
-                        downloaded_size: content_length,
-                        total_size: content_length,
-                        msg: completion_message.to_string(),
-                    },
-                )
-                .unwrap();
-            info!(
-                "download_upload: done {} {} {} {}",
-                upload.id, upload.reference_id, upload.file_name, upload.path
-            );
-        }).await;
-        result.map_err(|error| error.to_string())?;
+            if (is_preview && signature != b"%PDF-")
+                || response_length.is_some_and(|size| size != current_size)
+            {
+                return Err("下载文件无效或不完整".to_owned());
+            }
+            file.flush().await.map_err(|error| error.to_string())?;
+            Ok(true)
+        }
+        .await;
+        drop(file.into_std().await);
+        if download_state.is_cancelled() {
+            let _ = tokio::fs::remove_file(&filepath).await;
+            return Ok(None);
+        }
+        match streamed {
+            Ok(true) => Ok(Some((filepath, completion_message))),
+            Ok(false) => {
+                let _ = tokio::fs::remove_file(&filepath).await;
+                Ok(None)
+            }
+            Err(error) => {
+                let _ = tokio::fs::remove_file(&filepath).await;
+                Err(error)
+            }
+        }
+    }
+    .await;
 
-        Ok(())
-    }.await;
-    state.remove(&task_id);
-    result
+    state.remove(&id);
+    match result {
+        Ok(Some((path, message))) => {
+            emit(
+                "done",
+                &file_name,
+                current_size,
+                current_size,
+                message,
+                Some(path.to_string_lossy().into_owned()),
+            );
+            Ok(())
+        }
+        Ok(None) => {
+            emit(
+                "canceled",
+                &file_name,
+                current_size,
+                total_size,
+                "已取消",
+                None,
+            );
+            Ok(())
+        }
+        Err(error) => {
+            emit("failed", &file_name, current_size, total_size, &error, None);
+            Err(error)
+        }
+    }
 }
 
 #[tauri::command]
@@ -939,7 +803,7 @@ pub fn cancel_download(
 
 #[tauri::command]
 pub fn open_file(handle: AppHandle, path: String, folder: bool) -> Result<(), String> {
-    #[cfg(desktop)]
+    #[cfg(all(desktop, not(target_os = "windows")))]
     let _ = &handle;
 
     info!("open_file: {} {}", path, folder);
@@ -981,13 +845,10 @@ pub fn open_file(handle: AppHandle, path: String, folder: bool) -> Result<(), St
         } else {
             // open file
             #[cfg(target_os = "windows")]
-            Command::new("cmd")
-                .arg("/c")
-                .arg("start")
-                .raw_arg(r#""""#)
-                .arg(path)
-                .spawn()
-                .map_err(|err| err.to_string())?; // cmd /c start "" "path"
+            handle
+                .opener()
+                .open_path(path, None::<&str>)
+                .map_err(|err| err.to_string())?;
 
             #[cfg(target_os = "macos")]
             Command::new("open")
@@ -1017,59 +878,23 @@ pub fn open_file(handle: AppHandle, path: String, folder: bool) -> Result<(), St
 #[tauri::command]
 pub fn open_file_upload(handle: AppHandle, upload: Upload, folder: bool) -> Result<(), String> {
     info!("open_file_upload: {} {}", upload.file_name, folder);
-    let path = Path::new(&upload.path)
-        .join(&upload.file_name)
-        .to_str()
-        .unwrap()
-        .to_string();
-    open_file(handle, path, folder)
-}
-
-fn classroom_dir_name(subject: &Subject) -> String {
-    let lecturer_name = subject.lecturer_name.trim();
-    let name = if lecturer_name.is_empty() {
-        subject.sub_name.clone()
-    } else {
-        format!("{}-{}", subject.sub_name, lecturer_name)
-    };
-    name.replace('/', "_")
+    let path = Path::new(&upload.path).join(sanitize_file_name(&upload.file_name));
+    open_file(handle, path.to_string_lossy().into_owned(), folder)
 }
 
 #[tauri::command]
 pub fn open_file_ppts(handle: AppHandle, subject: Subject, folder: bool) -> Result<(), String> {
-    info!(
-        "open_file_ppts: {}-{} {}",
-        subject.course_name, subject.sub_name, folder
-    );
-    let classroom_path = Path::new(&subject.path).join(classroom_dir_name(&subject));
-    let legacy_path = Path::new(&subject.path).join(&subject.sub_name);
-    let path = if classroom_path.exists() {
-        classroom_path
+    let (sub_dir, _, pdf_path) =
+        classroom_paths(&subject.path, &subject.course_name, &subject.sub_name);
+    let images_dir = sub_dir.join("ppt_images");
+    let path = if pdf_path.is_file() {
+        pdf_path
+    } else if images_dir.is_dir() {
+        images_dir
     } else {
-        legacy_path
-    }
-    .to_str()
-    .unwrap()
-    .to_string();
-    if Path::new(&path).exists() {
-        let pdf_path = Path::new(&path)
-            .join(format!("{}-{}.pdf", subject.course_name, subject.sub_name))
-            .to_str()
-            .unwrap()
-            .to_string();
-        if Path::new(&pdf_path).exists() {
-            open_file(handle, pdf_path, folder)
-        } else {
-            let images_path = Path::new(&path)
-                .join("ppt_images")
-                .to_str()
-                .unwrap()
-                .to_string();
-            open_file(handle, images_path, folder)
-        }
-    } else {
-        Err("下载已删除或未下载".to_string())
-    }
+        sub_dir
+    };
+    open_file(handle, path.to_string_lossy().into_owned(), folder)
 }
 
 #[tauri::command]
@@ -1123,492 +948,222 @@ pub async fn start_download_ppts(
         "start_download_ppts: {} {} {}",
         id, subject.course_name, subject.sub_name
     );
-
     let download_state = CancellationToken::new();
     state.insert(id.clone(), download_state.clone());
-    let task_id = id.clone();
-    let result = async {
-        let zju_assist = tokio::select! {
+    let (sub_dir, file_stem, pdf_path) =
+        classroom_paths(&subject.path, &subject.course_name, &subject.sub_name);
+    let file_name = format!("{}-{}", subject.course_name, subject.sub_name);
+    let total_size = subject.ppt_image_urls.len() as u64;
+    let mut count = 0;
+
+    let emit = |status: &str, downloaded_size, msg: &str, saved_path| {
+        let _ = window.emit(
+            "download-progress",
+            Progress {
+                id: id.clone(),
+                status: status.to_owned(),
+                file_name: file_name.clone(),
+                downloaded_size,
+                total_size,
+                msg: msg.to_owned(),
+                saved_path,
+            },
+        );
+    };
+    let result: Result<Option<String>, String> = async {
+        let (client, config) = tokio::select! {
             biased;
-            _ = download_state.cancelled() => {
-                window.emit("download-progress", Progress {
-                    id: id.clone(), status: "canceled".into(),
-                    file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                    ..Progress::default()
-                }).map_err(|error| error.to_string())?;
-                return Ok(());
-            }
+            _ = download_state.cancelled() => return Ok(None),
             result = async {
                 let mut client = zju_assist.lock().await.clone();
                 client.keep_classroom_alive().await.map_err(|error| error.to_string())?;
-                Ok::<_, String>(client)
+                Ok::<_, String>((client, config_state.lock().await.clone()))
             } => result?,
         };
 
-        let config = config_state.lock().await.clone();
+        let sub_dir_existed = sub_dir.exists();
+        fs::create_dir_all(&sub_dir).map_err(|error| error.to_string())?;
+        let images_dir = sub_dir.join("ppt_images");
+        let image_paths: Vec<_> = subject
+            .ppt_image_urls
+            .iter()
+            .enumerate()
+            .map(|(index, url)| {
+                let extension = reqwest::Url::parse(url)
+                    .ok()
+                    .and_then(|url| {
+                        Path::new(url.path())
+                            .extension()?
+                            .to_str()
+                            .map(str::to_owned)
+                    })
+                    .filter(|ext| {
+                        ext.len() <= 8 && ext.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                    })
+                    .unwrap_or_else(|| "img".to_owned());
+                images_dir
+                    .join(format!("{}.{extension}", index + 1))
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
 
-        let result = tokio::task::spawn(async move {
-            let ai_task_handle = if config.download_subtitle || config.llm_enabled {
-                let zju_clone = zju_assist.clone();
-                let subject_clone = subject.clone();
-                let config_clone = config.clone();
-                let window_clone = window.clone();
-                let bg_id = format!("{}-bg", id);
-                let state_clone = download_state.clone();
-
-                Some(tokio::spawn(async move {
-                    if state_clone.is_cancelled() {
-                        return Ok(());
+        let subtitle_task = if config.download_subtitle || config.llm_enabled {
+            let client = client.clone();
+            let config = config.clone();
+            let sub_dir = sub_dir.clone();
+            let window = window.clone();
+            let sub_id = subject.sub_id;
+            let summary_id = format!("{id}-bg");
+            Some(tokio::spawn(async move {
+                let contents = client
+                    .get_subtitle(sub_id)
+                    .await
+                    .map_err(|error| format!("获取字幕失败：{error}"))?;
+                if !contents.is_empty() {
+                    if config.download_subtitle {
+                        save_subtitle(&contents, &sub_dir, &file_stem, &config)?;
                     }
-
-                    // 1. 获取字幕
-                    match zju_clone.get_subtitle(subject_clone.sub_id).await {
-                        Ok(contents) => {
-                            let contents: Vec<SubtitleContent> = contents;
-                            if !contents.is_empty() {
-                                let sub_dir = Path::new(&subject_clone.path)
-                                    .join(classroom_dir_name(&subject_clone));
-                                let _ = std::fs::create_dir_all(&sub_dir);
-                                let file_stem = format!(
-                                    "{}-{}",
-                                    subject_clone.course_name, subject_clone.sub_name
-                                );
-
-                                // 2. 保存字幕
-                                if config_clone.download_subtitle {
-                                    if let Err(e) = save_subtitle(
-                                        &contents,
-                                        &sub_dir,
-                                        &file_stem,
-                                        &config_clone,
-                                    )
-                                    .await
-                                    {
-                                        info!("后台保存字幕失败: {}", e);
-                                        return Err(format!("保存字幕失败: {}", e));
-                                    }
-                                }
-
-                                // 3. AI 总结
-                                if config_clone.llm_enabled {
-                                    if state_clone.is_cancelled() {
-                                        return Ok(());
-                                    }
-                                    if let Err(e) = summarize_subtitle(
-                                        &contents,
-                                        &sub_dir,
-                                        &file_stem,
-                                        &config_clone,
-                                        &window_clone,
-                                        &bg_id,
-                                    )
-                                    .await
-                                    {
-                                        info!("后台 AI 总结失败: {}", e);
-                                        return Err(format!("AI总结失败: {}", e));
-                                    }
-                                }
-                            }
-                            Ok(())
-                        }
-                        Err(e) => Err(format!("获取字幕失败: {}", e)),
-                    }
-                }))
-            } else {
-                None
-            };
-
-            let mut count = 0;
-            let total_size = subject.ppt_image_urls.len();
-            let path = Path::new(&subject.path).join(classroom_dir_name(&subject));
-            let urls = subject.ppt_image_urls.clone();
-
-            let image_paths = urls
-                .clone()
-                .into_iter()
-                .zip(1..=urls.len())
-                .map(|(url, i)| {
-                    path.join("ppt_images")
-                        .join(format!("{}.{}", i, url.split('.').last().unwrap()))
-                        .to_str()
-                        .unwrap()
-                        .to_string()
-                })
-                .collect::<Vec<_>>();
-
-            let mut tasks: Vec<JoinHandle<Result<(), String>>> = Vec::new();
-            for (url, path) in urls
-                .clone()
-                .into_iter()
-                .zip(image_paths.clone().into_iter())
-            {
-                let zju_assist = zju_assist.clone();
-                let task = tokio::task::spawn(async move {
-                    let res = zju_assist
-                        .download_ppt_image(&url, &path)
+                    if config.llm_enabled {
+                        summarize_subtitle(
+                            &contents,
+                            &sub_dir,
+                            &file_stem,
+                            &config,
+                            &window,
+                            &summary_id,
+                        )
                         .await
-                        .map_err(|err| err.to_string());
-                    // if download fail, retry once
-                    if let Err(_) = res {
-                        tokio::time::sleep(Duration::from_secs(1)).await;
-                        return zju_assist
-                            .download_ppt_image(&url, &path)
-                            .await
-                            .map_err(|err| err.to_string());
+                        .map_err(|error| format!("AI 总结失败：{error}"))?;
                     }
-                    Ok(())
-                });
-                tasks.push(task);
-                if download_state.is_cancelled() {
-                    break;
                 }
-                // delay 50ms to avoid too many requests
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                Ok::<_, String>(())
+            }))
+        } else {
+            None
+        };
+        let cleanup = async |subtitle_task: Option<JoinHandle<Result<(), String>>>| {
+            if let Some(handle) = subtitle_task {
+                handle.abort();
+                let _ = handle.await;
             }
+            if !sub_dir_existed {
+                let _ = fs::remove_dir_all(&sub_dir);
+            }
+        };
 
-            let mut tasks = tasks.into_iter();
-            while !tasks.as_slice().is_empty() {
-                if download_state.is_cancelled() {
-                    window
-                        .emit(
-                            "download-progress",
-                            Progress {
-                                id: id.clone(),
-                                status: "canceled".to_string(),
-                                file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                                downloaded_size: count,
-                                total_size: total_size as u64,
-                                msg: "".to_string(),
-                            },
-                        )
-                        .unwrap();
-                    // stop all tasks
-                    for task in tasks.as_slice() {
-                        task.abort();
+        let download_images = async {
+            let downloads = stream::iter(0..image_paths.len())
+                .then(|index| async move {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    index
+                })
+                .map(|index| {
+                    let url = &subject.ppt_image_urls[index];
+                    let path = &image_paths[index];
+                    let client = &client;
+                    async move {
+                        if client.download_ppt_image(url, path).await.is_err() {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            client
+                                .download_ppt_image(url, path)
+                                .await
+                                .map_err(|error| error.to_string())?;
+                        }
+                        Ok::<_, String>(())
                     }
-                    for task in tasks {
-                        let _ = task.await;
-                    }
-                    // stop AI task
-                    if let Some(handle) = ai_task_handle {
-                        handle.abort();
-                        let _ = handle.await;
-                    }
-                    // clean up
-                    let res = std::fs::remove_dir_all(&path).map_err(|e| e.to_string());
-                    if let Err(err) = res {
-                        debug!("download_ppts: clean up fail: {}", err);
-                    }
-                    return;
-                }
-                window
-                    .emit(
-                        "download-progress",
-                        Progress {
-                            id: id.clone(),
-                            status: "downloading".to_string(),
-                            file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                            downloaded_size: count,
-                            total_size: total_size as u64,
-                            msg: "".to_string(),
-                        },
-                    )
-                    .unwrap();
-                let mut task = tasks.next().unwrap();
-                let res = tokio::select! {
-                    biased;
-                    _ = download_state.cancelled() => {
-                        task.abort();
-                        let _ = task.await;
-                        continue;
-                    }
-                    result = &mut task => result.map_err(|err| err.to_string()),
-                };
-                if let Err(err) = res {
-                    window
-                        .emit(
-                            "download-progress",
-                            Progress {
-                                id: id.clone(),
-                                status: "failed".to_string(),
-                                file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                                downloaded_size: count,
-                                total_size: total_size as u64,
-                                msg: "".to_string(),
-                            },
-                        )
-                        .unwrap();
-                    info!(
-                        "download_ppts: fail {} {} {} {}",
-                        subject.course_name, subject.sub_name, subject.path, err
-                    );
-                    for task in tasks.as_slice() {
-                        task.abort();
-                    }
-                    for task in tasks {
-                        let _ = task.await;
-                    }
-                    // stop AI task
-                    if let Some(handle) = ai_task_handle {
-                        handle.abort();
-                        let _ = handle.await;
-                    }
-                    // clean up
-                    let res = std::fs::remove_dir_all(&path).map_err(|e| e.to_string());
-                    if let Err(err) = res {
-                        debug!("download_ppts: clean up fail: {}", err);
-                    }
-                    return;
-                }
-                let res = res.unwrap();
-                if let Err(err) = res {
-                    window
-                        .emit(
-                            "download-progress",
-                            Progress {
-                                id: id.clone(),
-                                status: "failed".to_string(),
-                                file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                                downloaded_size: count,
-                                total_size: total_size as u64,
-                                msg: "".to_string(),
-                            },
-                        )
-                        .unwrap();
-                    info!(
-                        "download_ppts: fail {} {} {} {}",
-                        subject.course_name, subject.sub_name, subject.path, err
-                    );
-                    for task in tasks.as_slice() {
-                        task.abort();
-                    }
-                    for task in tasks {
-                        let _ = task.await;
-                    }
-                    // stop AI task
-                    if let Some(handle) = ai_task_handle {
-                        handle.abort();
-                        let _ = handle.await;
-                    }
-                    // clean up
-                    let res = std::fs::remove_dir_all(&path).map_err(|e| e.to_string());
-                    if let Err(err) = res {
-                        debug!("download_ppts: clean up fail: {}", err);
-                    }
-                    return;
-                }
+                })
+                .buffer_unordered(16);
+            futures::pin_mut!(downloads);
+            while downloads.try_next().await?.is_some() {
                 count += 1;
+                emit("downloading", count, "", None);
             }
+            Ok::<_, String>(())
+        };
 
+        let downloaded: Result<bool, String> = tokio::select! {
+            biased;
+            _ = download_state.cancelled() => Ok(false),
+            result = download_images => result.map(|_| true),
+        };
+        match downloaded {
+            Ok(true) => {}
+            Ok(false) => {
+                cleanup(subtitle_task).await;
+                return Ok(None);
+            }
+            Err(error) => {
+                cleanup(subtitle_task).await;
+                return Err(error);
+            }
+        }
+
+        if to_pdf && !image_paths.is_empty() {
+            emit("writing", count, "正在写入 PDF 文件", None);
+            let pdf_target = pdf_path.to_string_lossy().into_owned();
+            // Let the blocking writer finish before cancellation can remove its output directory.
+            let converted = tokio::task::spawn_blocking(move || {
+                images_to_pdf(image_paths, &pdf_target).map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result);
             if download_state.is_cancelled() {
-                window
-                    .emit(
-                        "download-progress",
-                        Progress {
-                            id: id.clone(),
-                            status: "canceled".to_string(),
-                            file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                            downloaded_size: count,
-                            total_size: total_size as u64,
-                            msg: "".to_string(),
-                        },
-                    )
-                    .unwrap();
-                // stop AI task
-                if let Some(handle) = ai_task_handle {
-                    handle.abort();
-                    let _ = handle.await;
-                }
-                // clean up
-                let res = std::fs::remove_dir_all(&path).map_err(|e| e.to_string());
-                if let Err(err) = res {
-                    debug!("download_upload: clean up fail: {}", err);
-                }
-                return;
+                cleanup(subtitle_task).await;
+                return Ok(None);
             }
-
-            if urls.len() > 0 && to_pdf {
-                let pdf_path = path
-                    .join(format!("{}-{}.pdf", subject.course_name, subject.sub_name))
-                    .to_str()
-                    .unwrap()
-                    .to_string();
-
-                window
-                    .emit(
-                        "download-progress",
-                        Progress {
-                            id: id.clone(),
-                            status: "writing".to_string(),
-                            file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                            downloaded_size: count,
-                            total_size: total_size as u64,
-                            msg: "正在写入 PDF 文件".to_string(),
-                        },
-                    )
-                    .unwrap();
-                let res = images_to_pdf(image_paths, &pdf_path).map_err(|err| err.to_string());
-                if let Err(err) = res {
-                    window
-                        .emit(
-                            "download-progress",
-                            Progress {
-                                id: id.clone(),
-                                status: "failed".to_string(),
-                                file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                                downloaded_size: count,
-                                total_size: total_size as u64,
-                                msg: "".to_string(),
-                            },
-                        )
-                        .unwrap();
-                    info!(
-                        "download_ppts: fail {} {} {} {}",
-                        subject.course_name, subject.sub_name, subject.path, err
-                    );
-                    // stop AI task
-                    if let Some(handle) = ai_task_handle {
-                        handle.abort();
-                        let _ = handle.await;
-                    }
-                    // clean up
-                    let res = std::fs::remove_dir_all(&path).map_err(|e| e.to_string());
-                    if let Err(err) = res {
-                        debug!("download_upload: clean up fail: {}", err);
-                    }
-                    return;
-                }
+            if let Err(error) = converted {
+                cleanup(subtitle_task).await;
+                return Err(error);
             }
+        }
 
-            if download_state.is_cancelled() {
-                window
-                    .emit(
-                        "download-progress",
-                        Progress {
-                            id: id.clone(),
-                            status: "canceled".to_string(),
-                            file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                            downloaded_size: count,
-                            total_size: total_size as u64,
-                            msg: "".to_string(),
-                        },
-                    )
-                    .unwrap();
-                // stop AI task
-                if let Some(handle) = ai_task_handle {
-                    handle.abort();
-                    let _ = handle.await;
-                }
-                // clean up
-                let res = std::fs::remove_dir_all(&path).map_err(|e| e.to_string());
-                if let Err(err) = res {
-                    debug!("download_upload: clean up fail: {}", err);
-                }
-                return;
-            }
-
-            // wait for ai task
-            if let Some(mut handle) = ai_task_handle {
-                window
-                    .emit(
-                        "download-progress",
-                        Progress {
-                            id: id.clone(),
-                            status: "writing".to_string(),
-                            file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                            downloaded_size: count,
-                            total_size: total_size as u64,
-                            msg: "正在进行 AI 总结".to_string(),
-                        },
-                    )
-                    .unwrap();
-                let res = tokio::select! {
-                    biased;
-                    _ = download_state.cancelled() => {
-                        handle.abort();
-                        let _ = handle.await;
-                        let _ = std::fs::remove_dir_all(&path);
-                        let _ = window.emit("download-progress", Progress {
-                            id: id.clone(), status: "canceled".into(),
-                            file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                            ..Progress::default()
-                        });
-                        return;
-                    }
-                    result = &mut handle => result,
-                };
-                if let Ok(ai_res) = res {
-                    if let Err(err) = ai_res {
-                        window
-                            .emit(
-                                "download-progress",
-                                Progress {
-                                    id: id.clone(),
-                                    status: "failed".to_string(),
-                                    file_name: format!(
-                                        "{}-{}",
-                                        subject.course_name, subject.sub_name
-                                    ),
-                                    downloaded_size: count,
-                                    total_size: total_size as u64,
-                                    msg: format!("AI 任务失败：{}", err),
-                                },
-                            )
-                            .unwrap();
-                        info!(
-                            "download_ppts: AI task fail {} {} {}",
-                            subject.course_name, subject.sub_name, subject.path
-                        );
-                        return;
-                    }
+        if let Some(mut handle) = subtitle_task {
+            if !handle.is_finished() {
+                let message = if config.llm_enabled {
+                    "正在进行 AI 总结"
                 } else {
-                    window
-                        .emit(
-                            "download-progress",
-                            Progress {
-                                id: id.clone(),
-                                status: "failed".to_string(),
-                                file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                                downloaded_size: count,
-                                total_size: total_size as u64,
-                                msg: "AI 任务失败".to_string(),
-                            },
-                        )
-                        .unwrap();
-                    info!(
-                        "download_ppts: AI task fail {} {} {}",
-                        subject.course_name, subject.sub_name, subject.path
-                    );
-                    return;
-                }
+                    "正在保存字幕"
+                };
+                emit("writing", count, message, None);
             }
+            tokio::select! {
+                biased;
+                _ = download_state.cancelled() => {
+                    cleanup(Some(handle)).await;
+                    return Ok(None);
+                }
+                result = &mut handle => result.map_err(|error| error.to_string())??,
+            }
+        }
 
-            window
-                .emit(
-                    "download-progress",
-                    Progress {
-                        id: id.clone(),
-                        status: "done".to_string(),
-                        file_name: format!("{}-{}", subject.course_name, subject.sub_name),
-                        downloaded_size: count,
-                        total_size: total_size as u64,
-                        msg: "".to_string(),
-                    },
-                )
-                .unwrap();
-            info!(
-                "download_ppts: done {} {}",
-                subject.course_name, subject.sub_name
-            );
-        })
-        .await;
-        result.map_err(|error| error.to_string())?;
-
-        Ok(())
+        let saved_path = if pdf_path.is_file() {
+            &pdf_path
+        } else if images_dir.is_dir() {
+            &images_dir
+        } else {
+            &sub_dir
+        };
+        Ok(Some(saved_path.to_string_lossy().into_owned()))
     }
     .await;
-    state.remove(&task_id);
-    result
+
+    state.remove(&id);
+    match result {
+        Ok(Some(path)) => {
+            emit("done", count, "", Some(path));
+            Ok(())
+        }
+        Ok(None) => {
+            emit("canceled", count, "已取消", None);
+            Ok(())
+        }
+        Err(error) => {
+            emit("failed", count, &error, None);
+            Err(error)
+        }
+    }
 }
 
 #[tauri::command]
@@ -1674,6 +1229,7 @@ pub async fn start_download_playback(
                     downloaded_size: content_length,
                     total_size: content_length,
                     msg: "下载完成".to_string(),
+                    saved_path: None,
                 },
             )
             .unwrap();
@@ -1712,6 +1268,7 @@ pub async fn start_download_playback(
                             downloaded_size: current_size,
                             total_size: content_length,
                             msg: "".to_string(),
+                            saved_path: None,
                         },
                     )
                     .unwrap();
@@ -1740,6 +1297,7 @@ pub async fn start_download_playback(
                             downloaded_size: current_size,
                             total_size: content_length,
                             msg: "".to_string(),
+                            saved_path: None,
                         },
                     )
                     .unwrap();
@@ -1770,6 +1328,7 @@ pub async fn start_download_playback(
                             downloaded_size: current_size,
                             total_size: content_length,
                             msg: "".to_string(),
+                            saved_path: None,
                         },
                     )
                     .unwrap();
@@ -1802,6 +1361,7 @@ pub async fn start_download_playback(
                             downloaded_size: current_size,
                             total_size: content_length,
                             msg: "".to_string(),
+                            saved_path: None,
                         },
                     )
                     .unwrap();
@@ -1818,6 +1378,7 @@ pub async fn start_download_playback(
                     downloaded_size: content_length,
                     total_size: content_length,
                     msg: "".to_string(),
+                    saved_path: None,
                 },
             )
             .unwrap();
@@ -1842,52 +1403,11 @@ pub async fn get_sub_ppt_urls(
         .keep_classroom_alive()
         .await
         .map_err(|err| err.to_string())?;
-    let mut new_subs = Vec::new();
-    let save_path = config.lock().await.save_path.clone();
-
-    let mut tasks: Vec<JoinHandle<Result<Subject, String>>> = Vec::new();
-    for sub in subs.into_iter() {
-        let path = Path::new(&save_path)
-            .join(&sub.course_name)
-            .to_str()
-            .unwrap()
-            .to_string();
-        let zju_assist = zju_assist.clone();
-        let task = tokio::task::spawn(async move {
-            let urls_res = zju_assist
-                .get_ppt_urls(sub.course_id, sub.sub_id)
-                .await
-                .map_err(|err| err.to_string());
-            let urls;
-            if let Ok(urls_res) = urls_res {
-                urls = urls_res;
-            } else {
-                tokio::time::sleep(Duration::from_secs(1)).await;
-                // retry once
-                urls = zju_assist
-                    .get_ppt_urls(sub.course_id, sub.sub_id)
-                    .await
-                    .map_err(|err| err.to_string())?;
-            }
-            Ok(Subject {
-                ppt_image_urls: urls,
-                path,
-                ..sub
-            })
-        });
-        tasks.push(task);
-        // delay 25ms to avoid too many requests
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-
-    for task in tasks {
-        let sub = task.await.map_err(|err| err.to_string())??;
-        if sub.ppt_image_urls.len() > 0 {
-            new_subs.push(sub);
-        }
-    }
-
-    Ok(new_subs)
+    let config = config.lock().await.clone();
+    zju_assist
+        .fetch_sub_ppt_urls(&config, subs)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -1903,6 +1423,7 @@ pub async fn get_range_subs(
         .keep_classroom_alive()
         .await
         .map_err(|err| err.to_string())?;
+    let config = Arc::new(config.lock().await.clone());
     let mut subs = Vec::new();
     let mut tasks: Vec<JoinHandle<Result<Vec<Subject>, String>>> = Vec::new();
     let start = NaiveDate::parse_from_str(&start_at, "%Y-%m-%d").unwrap();
@@ -1911,9 +1432,10 @@ pub async fn get_range_subs(
     while date <= end {
         let date_str = date.format("%Y-%m-%d").to_string();
         let zju_assist = zju_assist.clone();
+        let config = Arc::clone(&config);
         tasks.push(tokio::task::spawn(async move {
             let sub = zju_assist
-                .get_range_subs(&date_str, &date_str)
+                .get_range_subs(&date_str, &date_str, &config)
                 .await
                 .map_err(|err| err.to_string())?;
             Ok(sub)
@@ -1926,7 +1448,10 @@ pub async fn get_range_subs(
         subs.extend(sub);
     }
 
-    get_sub_ppt_urls(state, config, subs).await
+    zju_assist
+        .fetch_sub_ppt_urls(&config, subs)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -1941,11 +1466,15 @@ pub async fn get_month_subs(
         .keep_classroom_alive()
         .await
         .map_err(|err| err.to_string())?;
+    let config = config.lock().await.clone();
     let subs = zju_assist
-        .get_month_subs(&month)
+        .get_month_subs(&month, &config)
         .await
         .map_err(|err| err.to_string())?;
-    get_sub_ppt_urls(state, config, subs).await
+    zju_assist
+        .fetch_sub_ppt_urls(&config, subs)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -1953,66 +1482,65 @@ pub async fn search_courses(
     state: State<'_, Arc<Mutex<ZjuAssist>>>,
     course_name: String,
     teacher_name: String,
-) -> Result<Vec<Subject>, String> {
+) -> Result<Vec<ClassroomCourse>, String> {
     info!("search_courses: {} {}", course_name, teacher_name);
     let mut zju_assist = state.lock().await.clone();
     zju_assist
         .keep_classroom_alive()
         .await
-        .map_err(|err| err.to_string())?;
-    let courses = zju_assist
+        .map_err(|error| error.to_string())?;
+    zju_assist
         .search_courses(&course_name, &teacher_name)
         .await
-        .map_err(|err| err.to_string())?;
-    let courses = courses
-        .into_iter()
-        .map(|course| {
-            let course = course.as_object().unwrap();
-            let course_id = course["course_id"].as_i64().unwrap_or(0);
-            let course_name = course["title"].as_str().unwrap_or("").to_string();
-            let lecturer_name = course["realname"].as_str().unwrap_or("").to_string();
-            let path = "".to_string();
-            let ppt_image_urls = Vec::new();
-            let sub_id = 0;
-            let sub_name = course
-                .get("term_name")
-                .map_or("", |v| v.as_str().unwrap_or(""))
-                .to_string();
-            Subject {
-                course_id,
-                course_name,
-                lecturer_name,
-                path,
-                ppt_image_urls,
-                sub_id,
-                sub_name,
-            }
-        })
-        .collect::<Vec<Subject>>();
-    Ok(courses)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn get_course_all_sub_ppts(
     state: State<'_, Arc<Mutex<ZjuAssist>>>,
     config: State<'_, Arc<Mutex<Config>>>,
-    course_ids: Vec<i64>,
+    courses: Vec<ClassroomCourse>,
 ) -> Result<Vec<Subject>, String> {
-    info!("get_course_subs");
+    info!("get_course_all_sub_ppts");
     let mut zju_assist = state.lock().await.clone();
     zju_assist
         .keep_classroom_alive()
         .await
-        .map_err(|err| err.to_string())?;
+        .map_err(|error| error.to_string())?;
+    let config = config.lock().await.clone();
     let mut subs = Vec::new();
-    for course_id in course_ids {
-        let sub = zju_assist
-            .get_course_subs(course_id)
+    for course in courses {
+        let lessons = zju_assist
+            .get_course_subs(course.course_id)
             .await
-            .map_err(|err| err.to_string())?;
-        subs.extend(sub);
+            .map_err(|error| error.to_string())?;
+        subs.extend(lessons.into_iter().map(|mut lesson| {
+            let course_name = if course.course_name.trim().is_empty() {
+                &lesson.course_name
+            } else {
+                &course.course_name
+            };
+            let lecturer_name = if course.lecturer_name.trim().is_empty() {
+                &lesson.lecturer_name
+            } else {
+                &course.lecturer_name
+            };
+            lesson.path = Path::new(&config.save_path)
+                .join(course_folder_name(
+                    &config.course_folder_format,
+                    course_name,
+                    lecturer_name,
+                    &course.term_name,
+                ))
+                .to_string_lossy()
+                .into_owned();
+            lesson
+        }));
     }
-    get_sub_ppt_urls(state, config, subs).await
+    zju_assist
+        .fetch_sub_ppt_urls(&config, subs)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

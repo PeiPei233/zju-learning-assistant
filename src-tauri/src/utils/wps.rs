@@ -279,11 +279,3 @@ async fn download_from_preview(
     }
     Ok(response)
 }
-
-pub fn preview_file_name(original: &str) -> String {
-    let path = std::path::Path::new(original);
-    format!(
-        "{}.preview.pdf",
-        path.file_name().unwrap_or_default().to_string_lossy()
-    )
-}

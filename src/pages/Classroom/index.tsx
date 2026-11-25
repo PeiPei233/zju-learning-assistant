@@ -20,7 +20,7 @@ import 'dayjs/locale/zh-cn';
 import { ClassroomTask } from '../../downloadManager';
 import { useConfig } from '../../context/ConfigContext';
 import { useAddDownloadTasks } from '../../hooks/useAddDownloadTasks';
-import { Subject } from '../../model';
+import { ClassroomCourse, Subject } from '../../model';
 
 dayjs.locale('zh-cn')
 
@@ -39,7 +39,7 @@ export default function Classroom() {
 
   const [selectedDateMethod, setSelectedDateMethod] = useState<'day' | 'week' | 'month'>('week')
   const [selectedCourseRange, setSelectedCourseRange] = useState<'my' | 'all'>('my')
-  const [leftSubList, setLeftSubList] = useState<Subject[]>([])
+  const [leftSubList, setLeftSubList] = useState<ClassroomCourse[]>([])
   const [rightSubList, setRightSubList] = useState<Subject[]>([])
   const [selectedLeftKeys, setSelectedLeftKeys] = useState<React.Key[]>([])
   const [selectedRightKeys, setSelectedRightKeys] = useState<React.Key[]>([])
@@ -187,8 +187,8 @@ export default function Classroom() {
 
   const updateAllSubList = () => {
     if (!ready || requestInFlight.current) return;
-    const subs = leftSubList.filter((item) => selectedLeftKeys.includes(item.course_id))
-    if (subs.length === 0) {
+    const selectedCourses = leftSubList.filter((item) => selectedLeftKeys.includes(item.course_id))
+    if (selectedCourses.length === 0) {
       notification.error({
         title: '请选择课程',
       })
@@ -196,11 +196,10 @@ export default function Classroom() {
     }
     requestInFlight.current = true;
     const run = requestGeneration.current;
-    const course_ids = subs.map((item) => item.course_id)
     setCoursewareLoadFailed(false);
     setAllCoursewareResultEmpty(false);
     setLoadingRightSubList(true)
-    invoke<Subject[]>('get_course_all_sub_ppts', { courseIds: course_ids }).then((res) => {
+    invoke<Subject[]>('get_course_all_sub_ppts', { courses: selectedCourses }).then((res) => {
       if (run !== requestGeneration.current) return;
       notification.destroy('classroom-course-error')
       const subs = res.filter((item) => item.ppt_image_urls.length !== 0)
@@ -254,7 +253,7 @@ export default function Classroom() {
     const run = requestGeneration.current;
     setCourseLoadFailed(false);
     setLoadingLeftSubList(true)
-    invoke<Subject[]>('search_courses', { courseName: searchCourseName, teacherName: searchTeacherName }).then((res) => {
+    invoke<ClassroomCourse[]>('search_courses', { courseName: searchCourseName, teacherName: searchTeacherName }).then((res) => {
       if (run !== requestGeneration.current) return;
       notification.destroy('classroom-search-error')
       setHasSearchedCourses(true)
@@ -326,14 +325,14 @@ export default function Classroom() {
         <ActionButton variant="secondary" onClick={searchCourse} disabled={loadingConditions} aria-busy={loadingLeftSubList}>{loadingLeftSubList ? <ReloadOutlined spin /> : <SearchOutlined />}{loadingLeftSubList ? '正在搜索' : '搜索课程'}</ActionButton>
       </>}
     </div>
-    {selectedCourseRange === 'all' && <div className="panel-list"><ResourceList<Subject> compact fieldFilters emptyIcon={<PlatformIcon platform="classroom" />} emptyText={hasSearchedCourses ? '未找到课程，请调整课程名称或教师后重试' : '输入课程名称或教师，搜索全部课程'} searchPlaceholder="筛选搜索结果…" title="课程" items={leftSubList} itemKey={item => item.course_id}
+    {selectedCourseRange === 'all' && <div className="panel-list"><ResourceList<ClassroomCourse> compact fieldFilters emptyIcon={<PlatformIcon platform="classroom" />} emptyText={hasSearchedCourses ? '未找到课程，请调整课程名称或教师后重试' : '输入课程名称或教师，搜索全部课程'} searchPlaceholder="筛选搜索结果…" title="课程" items={leftSubList} itemKey={item => item.course_id}
       emptyContent={courseLoadFailed && !leftSubList.length ? <FetchState label="重新搜索课程" onRetry={searchCourse} /> : undefined}
       selectedKeys={selectedLeftKeys} onSelectionChange={keys => {
         setSelectedLeftKeys(keys);
         setAllCoursewareResultEmpty(false);
       }} loading={loadingLeftSubList}
-      fields={[{ label: '课程', value: item => item.course_name }, { label: '教师', value: item => item.lecturer_name }, { label: '时间', value: item => item.sub_name }]}
-      renderItem={item => ({ title: item.course_name, titleField: '课程', subtitle: [{ text: item.lecturer_name, field: '教师' }, { text: item.sub_name, field: '时间' }] })} /></div>}
+      fields={[{ label: '课程', value: item => item.course_name }, { label: '教师', value: item => item.lecturer_name }, { label: '时间', value: item => item.term_name }]}
+      renderItem={item => ({ title: item.course_name, titleField: '课程', subtitle: [{ text: item.lecturer_name, field: '教师' }, { text: item.term_name, field: '时间' }] })} /></div>}
     <div className="panel-bottom"><p>下载格式 · {toPdf ? 'PDF' : '图片'}</p><p>字幕与 AI 处理选项可在设置中调整。</p></div>
   </>}
     footer={<><span>已选 {selectedRightKeys.length} 个课件 <span className="muted">· {rightSubList.filter(item => selectedRightKeys.includes(item.sub_id)).reduce((sum, item) => sum + item.ppt_image_urls.length, 0)} 页</span></span>

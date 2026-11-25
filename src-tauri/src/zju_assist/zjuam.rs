@@ -28,9 +28,9 @@ pub(super) struct ServiceLogin {
 }
 
 #[derive(Default)]
-pub(super) struct LoginSession {
+pub(super) struct AuthState {
     active: AtomicBool,
-    authentication: Mutex<()>,
+    service_login: Mutex<()>,
     courses: Mutex<ServiceLogin>,
     classroom: Mutex<ServiceLogin>,
     zdbk: Mutex<ServiceLogin>,
@@ -66,7 +66,7 @@ impl ZjuAssist {
             .await?;
         self.username = username.to_owned();
         self.password = password.to_owned();
-        self.session.active.store(true, Ordering::Release);
+        self.session.auth.active.store(true, Ordering::Release);
         Ok(())
     }
 
@@ -211,15 +211,15 @@ impl ZjuAssist {
     }
 
     pub fn logout(&mut self) {
-        self.session.active.store(false, Ordering::Release);
-        self.session = Arc::new(LoginSession::default());
+        self.session.auth.active.store(false, Ordering::Release);
+        self.session = Arc::default();
         self.jar = Arc::new(Jar::default());
         self.username.clear();
         self.password.clear();
     }
 
     pub fn is_login(&self) -> bool {
-        self.session.active.load(Ordering::Acquire)
+        self.session.auth.active.load(Ordering::Acquire)
     }
 
     pub async fn connect_services(&self) {
@@ -244,10 +244,10 @@ impl ZjuAssist {
         }
         let requested = Instant::now();
         let state = match service {
-            Service::Courses => &self.session.courses,
-            Service::Classroom => &self.session.classroom,
-            Service::Zdbk => &self.session.zdbk,
-            Service::Yjsy => &self.session.yjsy,
+            Service::Courses => &self.session.auth.courses,
+            Service::Classroom => &self.session.auth.classroom,
+            Service::Zdbk => &self.session.auth.zdbk,
+            Service::Yjsy => &self.session.auth.yjsy,
         };
         // Hold the per-service lock through login so concurrent callers share its result.
         let mut state = state.lock().await;
@@ -261,7 +261,7 @@ impl ZjuAssist {
             }
         }
         // CAS ticket requests share cookies. Serialize authentication, not API requests.
-        let _authentication = self.session.authentication.lock().await;
+        let _service_login = self.session.auth.service_login.lock().await;
         if !self.is_login() {
             return Err(anyhow!("Not login"));
         }

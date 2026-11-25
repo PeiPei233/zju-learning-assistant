@@ -23,7 +23,7 @@ import Setting from '../Setting'
 import Download from '../Download';
 import { LearningTask } from '../../downloadManager';
 
-import { LearningCourse, Upload, VersionInfo } from '../../model';
+import { LearningCourse, Progress, Upload, VersionInfo } from '../../model';
 import dayjs from 'dayjs'
 
 import { useConfig } from '../../context/ConfigContext';
@@ -306,7 +306,7 @@ export default function Home({
     // DownloadManager publishes list and count changes through useDownloadList.
 
 
-    const unlistenProgress = listen<any>('download-progress', (res) => {
+    const unlistenProgress = listen<Progress>('download-progress', (res) => {
       downloadManager.updateProgress(res.payload)
     })
 

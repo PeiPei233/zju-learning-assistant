@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { Config, Upload, Subject } from '../model';
+import { ClassroomCourse, Config, Upload, Subject } from '../model';
 
 export const courses = ['计算机网络', '计算机体系结构', 'Java 应用技术与企业级分布式系统开发实践（2026 年秋冬学期）', '概率论与数理统计', '数据结构与算法设计：复杂问题求解及工程实践专题', '人工智能导论'].map((name, index) => ({
   id: index + 1, name, semester_id: index < 4 ? 1 : 2, academic_year_id: 1,
@@ -15,16 +15,16 @@ const courseFiles = [
 ];
 export const uploads: Upload[] = courses.flatMap((course, courseIndex) => courseFiles[courseIndex].map((file_name, index) => ({
   course_id: course.id, id: course.id * 10 + index, reference_id: course.id * 10 + index, course_name: course.name, file_name,
-  path: `/preview/course-${course.id}/${file_name}`, size: (index + 1) * 1024 * 1024 + course.id * 1024 * 320,
+  path: '', size: (index + 1) * 1024 * 1024 + course.id * 1024 * 320,
   activity_id: null, allow_private_wps_office_view: false,
 })));
 export const subjects: Subject[] = courses.flatMap(course => [0, 1].map(index => ({
   course_id: course.id, sub_id: course.id * 100 + index, course_name: course.name,
   sub_name: `${dayjs().startOf('week').add(index + 1, 'day').format('YYYY-MM-DD')} 09:50${course.id === 3 && index === 0 ? ' · 专题研讨：企业级分布式系统的服务治理、故障恢复与性能优化实践（第一讲及课堂答疑）' : ''}`, lecturer_name: ['张老师', '李老师', '王老师'][course.id % 3],
-  path: `/preview/classroom/${course.id}-${index}`, ppt_image_urls: Array.from({ length: 24 + index * 12 }, (_, page) => `preview-slide-${page}`),
+  path: '', ppt_image_urls: Array.from({ length: 24 + index * 12 }, (_, page) => `preview-slide-${page}`),
 })));
 // Search results include repeated courses across teachers/terms, as on the real service.
-export const classroomCourses: Subject[] = [
+export const classroomCourses: ClassroomCourse[] = [
   ['高级数据结构与算法分析', '陈越', '2026-2027秋冬'],
   ['数据结构基础', '陈越', '2025-2026春夏'],
   ['高级数据结构与算法分析', '陈越', '2025-2026秋冬'],
@@ -35,14 +35,13 @@ export const classroomCourses: Subject[] = [
   ['数据结构与算法分析（英文授课）', '王老师', '2025-2026春夏'],
   ['计算机网络', '张老师', '2026-2027秋冬'],
   ['计算机网络', '李老师', '2025-2026秋冬'],
-].map(([course_name, lecturer_name, sub_name], index) => ({
-  course_id: 100 + index, sub_id: (100 + index) * 100, course_name, lecturer_name, sub_name,
-  path: `/preview/classroom/search/${index}`, ppt_image_urls: [],
+].map(([course_name, lecturer_name, term_name], index) => ({
+  course_id: 100 + index, course_name, lecturer_name, term_name,
 }));
-export const classroomSubjects: Subject[] = classroomCourses.flatMap(course => [0, 1, 2].map(index => ({
-  ...course, sub_id: course.course_id * 100 + index,
+export const classroomSubjects: Subject[] = classroomCourses.flatMap(({ course_id, course_name, lecturer_name }) => [0, 1, 2].map(index => ({
+  course_id, course_name, lecturer_name, sub_id: course_id * 100 + index,
   sub_name: `${dayjs().startOf('week').add(index + 1, 'day').format('YYYY-MM-DD')} ${index === 1 ? '13:30' : '09:50'}`,
-  path: `${course.path}/${index}`, ppt_image_urls: Array.from({ length: 18 + index * 13 + course.course_id % 7 }, (_, page) => `preview-slide-${page}`),
+  path: '', ppt_image_urls: Array.from({ length: 18 + index * 13 + course_id % 7 }, (_, page) => `preview-slide-${page}`),
 })));
 export const scores = courses.map((course, index) => ({ course_id: `2026-2027-1-${course.id.toString().padStart(5, '0')}`, course_name: course.name, grade: String(85 + index * 2), credits: String(index % 2 ? 2 : 3), grade_point: (4 + index / 10).toFixed(1), makeup_grade: '' }));
 export function makePreviewScores(count: number) {
@@ -55,7 +54,7 @@ export function makePreviewScores(count: number) {
   }));
 }
 export const defaultConfig = new Config({
-  save_path: '/preview/Downloads/ZJU Learning Assistant', to_pdf: true, auto_download: false,
+  save_path: '/preview/Downloads/ZJU Learning Assistant', course_folder_format: 'course', to_pdf: true, auto_download: false,
   excluded_upload_extensions: ['mp4', 'mp3'], ding_url: '', auto_open_download_list: false, auto_select_all_courseware: true, tray: true, max_concurrent_tasks: 3,
   auto_start: false, download_subtitle: true, subtitle_language: ['zh'], subtitle_format: 'srt', subtitle_with_timestamps: true,
   llm_enabled: false, llm_api_base: 'https://example.invalid/v1', llm_api_key: '', llm_model: 'preview-model', llm_temperature: 0.7,

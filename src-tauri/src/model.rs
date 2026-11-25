@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct Config {
     pub save_path: String,
+    pub course_folder_format: String,
     pub to_pdf: bool,
     pub auto_download: bool,
     pub excluded_upload_extensions: Vec<String>,
@@ -47,6 +48,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             save_path: "Downloads".to_string(),
+            course_folder_format: "course".to_string(),
             to_pdf: true,
             auto_download: true,
             excluded_upload_extensions: Vec::new(),
@@ -109,6 +111,15 @@ pub struct Progress {
     pub downloaded_size: u64,
     pub total_size: u64,
     pub msg: String,
+    pub saved_path: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ClassroomCourse {
+    pub course_id: i64,
+    pub course_name: String,
+    pub lecturer_name: String,
+    pub term_name: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -118,7 +129,8 @@ pub struct Subject {
     pub course_name: String,
     pub sub_name: String,
     pub lecturer_name: String,
-    pub path: String, // actual save path is path + sub_name
+    // Resolved course directory. Lesson files live in the sanitized sub_name subdirectory.
+    pub path: String,
     pub ppt_image_urls: Vec<String>,
 }
 

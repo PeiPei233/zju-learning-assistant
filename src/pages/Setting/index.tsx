@@ -6,7 +6,7 @@ import FetchState from '../../components/FetchState';
 import SettingSwitch from './SettingSwitch';
 import { useDelayedBusy } from '../../hooks/useDelayedBusy';
 import Workspace from '../../components/Workspace';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { Card, Input, InputNumber, Select, Segmented, Switch, Tooltip } from 'antd';
 import ActionButton from '../../components/ActionButton';
 import { EditOutlined, ReloadOutlined, SendOutlined, LoadingOutlined } from '@ant-design/icons';
@@ -15,7 +15,7 @@ import { invoke, dialog } from '../../bridge';
 import { useConfig } from '../../context/ConfigContext';
 import LlmSetting from './LlmSetting';
 import SubtitleSetting from './SubtitleSetting';
-import { VersionInfo } from '../../model';
+import { CourseFolderFormat, VersionInfo } from '../../model';
 import { useConfigAutosave } from '../../hooks/useConfigAutosave';
 import dayjs from 'dayjs';
 import { todoReminderMessage, reminderLabel, reminderOptions } from '../../reminders';
@@ -24,6 +24,13 @@ import { normalizeFileExtensions } from '../../utils';
 import SettingField from './SettingField';
 import CalDavSetting from './CalDavSetting';
 import type { ReactNode } from 'react';
+
+const courseFolderFormatOptions = [
+  { value: 'course', label: '课程名' },
+  { value: 'course_teacher', label: '课程名-教师' },
+  { value: 'term_course', label: '学期-课程名' },
+  { value: 'term_course_teacher', label: '学期-课程名-教师' },
+] satisfies { value: CourseFolderFormat; label: string }[];
 
 function SettingGroup({ id, title, description, children }: { id?: string; title: string; description?: string; children: ReactNode }) {
   return <section id={id} className="settings-group"><h2>{title}</h2>{description && <p className="settings-group-description">{description}</p>}<Card className="settings-card">{children}</Card></section>;
@@ -49,6 +56,8 @@ export default function Setting({
   setOpenVersionModal
 }: SettingProps) {
   const { config, updateConfigField, isSaving, ready, loadError, loadingConfig, refreshConfig } = useConfig();
+  const courseFolderFormatId = useId();
+  const currentCourseFolderFormat = courseFolderFormatOptions.find(option => option.value === config.course_folder_format) ?? courseFolderFormatOptions[0];
   const savingSettings = useDelayedBusy(isSaving());
   const { notification } = useDesktopApp();
   const [dingUrlInput, setDingUrlInput] = useState('');
@@ -219,6 +228,17 @@ export default function Setting({
       <div hidden={section !== 'downloads'}>
         <SettingGroup title="下载">
           <SettingField label="保存位置" description={config.save_path} selectableDescription>{descriptionId => <><IconAction disabled={savingSettings} label="修改下载/同步位置" onClick={updatePath} aria-describedby={descriptionId}><EditOutlined /></IconAction></>}</SettingField>
+          <SettingField label="课程文件夹命名" htmlFor={courseFolderFormatId} description="修改后仅影响后续下载，不会移动或删除已有文件。">
+            {descriptionId => <Select
+              id={courseFolderFormatId}
+              className="settings-extension-control"
+              aria-describedby={descriptionId}
+              disabled={savingSettings}
+              value={currentCourseFolderFormat.value}
+              options={courseFolderFormatOptions}
+              onChange={value => updateConfigField('course_folder_format', value)}
+            />}
+          </SettingField>
           <SettingField label="同时下载任务数"><InputNumber aria-label="同时下载任务数" disabled={savingSettings} min={1} precision={0} step={1} value={config.max_concurrent_tasks} onChange={value => { const next = value || 1; if (Number.isInteger(next) && next >= 1) void updateConfigField('max_concurrent_tasks', next); }} /></SettingField>
           <SettingField label="添加任务后切换到下载页面" description="仅手动下载时跳转，后台自动下载不打断当前操作。">{descriptionId => <><SettingSwitch field="auto_open_download_list" aria-label="添加任务后切换到下载页面" checked={config.auto_open_download_list} onChange={value => updateConfigField('auto_open_download_list', value)} aria-describedby={descriptionId} /></>}</SettingField>
         </SettingGroup>

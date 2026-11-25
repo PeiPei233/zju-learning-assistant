@@ -45,6 +45,7 @@ export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: st
         colorBgContainer: colors.canvas, colorBorder: colors.line,
         colorFillTertiary: colors.field, colorFillSecondary: colors.hover,
         colorBgContainerDisabled: colors.field, controlItemBgActive: colors.selected,
+        controlItemBgHover: colors.hover, controlItemBgActiveHover: colors.hover,
         controlOutline: colors.focus, controlOutlineWidth: 1,
         borderRadius: controlMetrics.radius,
         controlHeight: controlMetrics.height, controlHeightSM: 28,

@@ -2,7 +2,25 @@ use super::{request::ZjuRequestBuilder, Service, ZjuAssist};
 use anyhow::{anyhow, Result};
 use reqwest::Response;
 use serde_json::Value;
-use std::{fs::File, io::Write, path::Path, time::Duration};
+use std::{collections::HashMap, fs::File, io::Write, path::Path, time::Duration};
+use tokio::sync::OnceCell;
+
+#[derive(Default)]
+pub(super) struct Cache {
+    semester_names: OnceCell<HashMap<i64, String>>,
+    academic_year_names: OnceCell<HashMap<i64, String>>,
+}
+
+fn term_names(items: &[Value]) -> HashMap<i64, String> {
+    items
+        .iter()
+        .filter_map(|item| {
+            let name = item["name"].as_str()?.trim();
+            let id = item["id"].as_i64()?;
+            (!name.is_empty()).then(|| (id, name.to_owned()))
+        })
+        .collect()
+}
 
 impl ZjuAssist {
     pub(super) async fn login_courses(&self) -> Result<String> {
@@ -245,20 +263,68 @@ impl ZjuAssist {
                 "https://courses.zju.edu.cn/api/my-academic-years?fields=id,name,sort,is_active",
             ))
             .await?;
-        json["academic_years"]
+        let years = json["academic_years"]
             .as_array()
             .cloned()
-            .ok_or_else(|| anyhow!("学在浙大返回的课程筛选信息格式异常，请稍后重试"))
+            .ok_or_else(|| anyhow!("学在浙大返回的课程筛选信息格式异常，请稍后重试"))?;
+        let names = &self.session.courses.academic_year_names;
+        if !names.initialized() {
+            let _ = names.set(term_names(&years));
+        }
+        Ok(years)
     }
 
     pub async fn get_semester_list(&self) -> Result<Vec<Value>> {
         let json = self
             .course_list_json(&self.get("https://courses.zju.edu.cn/api/my-semesters?"))
             .await?;
-        json["semesters"]
+        let semesters = json["semesters"]
             .as_array()
             .cloned()
-            .ok_or_else(|| anyhow!("学在浙大返回的课程筛选信息格式异常，请稍后重试"))
+            .ok_or_else(|| anyhow!("学在浙大返回的课程筛选信息格式异常，请稍后重试"))?;
+        let names = &self.session.courses.semester_names;
+        if !names.initialized() {
+            let _ = names.set(term_names(&semesters));
+        }
+        Ok(semesters)
+    }
+
+    pub async fn course_term_name(
+        &self,
+        semester_id: Option<i64>,
+        academic_year_id: Option<i64>,
+    ) -> String {
+        if let Some(id) = semester_id.filter(|id| *id > 0) {
+            let names = self
+                .session
+                .courses
+                .semester_names
+                .get_or_try_init(|| async {
+                    self.get_semester_list()
+                        .await
+                        .map(|list| term_names(&list))
+                })
+                .await;
+            if let Some(name) = names.ok().and_then(|names| names.get(&id)) {
+                return name.clone();
+            }
+        }
+        if let Some(id) = academic_year_id.filter(|id| *id > 0) {
+            let names = self
+                .session
+                .courses
+                .academic_year_names
+                .get_or_try_init(|| async {
+                    self.get_academic_year_list()
+                        .await
+                        .map(|list| term_names(&list))
+                })
+                .await;
+            if let Some(name) = names.ok().and_then(|names| names.get(&id)) {
+                return name.clone();
+            }
+        }
+        String::new()
     }
 
     pub async fn get_todo_list(&self) -> Result<Vec<Value>> {
