@@ -473,14 +473,15 @@ pub async fn resolve_course_folders(
     Ok(courses
         .iter()
         .map(|course| {
-            Path::new(&config.save_path).join(course_folder_name(
-                &config.course_folder_format,
-                &course.course_name,
-                &course.teacher_name,
-                &course.term_name,
-            ))
-            .to_string_lossy()
-            .into_owned()
+            Path::new(&config.save_path)
+                .join(course_folder_name(
+                    &config.course_folder_format,
+                    &course.course_name,
+                    &course.teacher_name,
+                    &course.term_name,
+                ))
+                .to_string_lossy()
+                .into_owned()
         })
         .collect())
 }
@@ -566,13 +567,14 @@ pub async fn get_uploads_list(
     if sync_upload {
         let config = config.lock().await.clone();
         all_uploads.retain(|upload| {
-            let filepath = Path::new(&config.save_path).join(course_folder_name(
-                &config.course_folder_format,
-                &upload.course_name,
-                &upload.teacher_name,
-                &upload.term_name,
-            ))
-            .join(sanitize_file_name(&upload.file_name));
+            let filepath = Path::new(&config.save_path)
+                .join(course_folder_name(
+                    &config.course_folder_format,
+                    &upload.course_name,
+                    &upload.teacher_name,
+                    &upload.term_name,
+                ))
+                .join(sanitize_file_name(&upload.file_name));
             !filepath
                 .metadata()
                 .is_ok_and(|metadata| metadata.is_file() && metadata.len() == upload.size)

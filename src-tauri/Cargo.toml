@@ -44,7 +44,7 @@ sha2 = "0.10"
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
 base64 = "0.22"
-rsa = "0.9"
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 dashmap = "5.5.3"
 keyring = "2.3.3"
 anyhow = "1.0.95"

@@ -300,9 +300,7 @@ impl ZjuAssist {
                 .courses
                 .semester_names
                 .get_or_try_init(|| async {
-                    self.get_semester_list()
-                        .await
-                        .map(|list| term_names(&list))
+                    self.get_semester_list().await.map(|list| term_names(&list))
                 })
                 .await;
             if let Some(name) = names.ok().and_then(|names| names.get(&id)) {

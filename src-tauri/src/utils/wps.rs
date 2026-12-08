@@ -6,7 +6,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use rand::{distributions::Alphanumeric, Rng};
 use reqwest::header::HeaderMap;
 use reqwest::{Method, Response};
-use rsa::{pkcs8::DecodePublicKey, Pkcs1v15Encrypt, RsaPublicKey};
+use rsa::{pkcs8::DecodePublicKey, PublicKey};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -110,13 +110,13 @@ impl PrintRequest {
                 .context("WPS 公钥编码无效")?,
         )
         .context("WPS 公钥格式无效")?;
-        let public_key = RsaPublicKey::from_public_key_pem(&pem).context("WPS 公钥格式无效")?;
+        let public_key = PublicKey::from_public_key_pem(&pem).context("WPS 公钥格式无效")?;
         let parameters = json!({
             "private_key": std::str::from_utf8(&key)?,
             "iv": std::str::from_utf8(&iv)?,
         });
         let wrapped_key = public_key
-            .encrypt(&mut rng, Pkcs1v15Encrypt, &serde_json::to_vec(&parameters)?)
+            .pkcs1v15_encrypt(&serde_json::to_vec(&parameters)?)
             .context("无法生成 WPS 导出请求")?;
         let (method, action) = match mode {
             DownloadMode::Original => ("GET", "download"),
