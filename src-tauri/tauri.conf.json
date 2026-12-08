@@ -52,7 +52,7 @@
   },
   "productName": "zju-learning-assistant",
   "mainBinaryName": "zju-learning-assistant",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "zju-learning-assistant",
   "plugins": {
     "cli": {
