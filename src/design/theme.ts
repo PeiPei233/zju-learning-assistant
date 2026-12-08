@@ -10,8 +10,18 @@ const { fontSizeSM, fontSize, fontSizeLG, fontSizeXL, fontSizeHeading3 } = theme
 
 export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: string } {
   const colors = dark
-    ? { field: '#292928', hover: '#333331', text: '#e4e4df', muted: '#a2a29c', selected: '#383835', focus: '#a7a79f', line: '#3b3b37', error: '#e8958e', primary: '#c5c5c0', canvas: '#191919' }
-    : { field: '#efefec', hover: '#e7e7e2', text: '#292927', muted: '#64645e', selected: '#e2e2dc', focus: '#71716a', line: '#d7d7d0', error: '#b13e36', primary: '#454540', canvas: '#ffffff' };
+    ? {
+        field: '#292928', hover: '#333331', text: '#e4e4df', muted: '#a2a29c', selected: '#383835',
+        focus: '#a7a79f', line: '#3b3b37', error: '#e8958e', primary: '#c5c5c0', canvas: '#191919',
+        rowHover: '#242423', rowSelected: '#2c2c2a', rowSelectedHover: '#343431',
+        choiceSelected: '#3b3b37', choiceSelectedHover: '#43433f',
+      }
+    : {
+        field: '#efefec', hover: '#e7e7e2', text: '#292927', muted: '#64645e', selected: '#e2e2dc',
+        focus: '#71716a', line: '#d7d7d0', error: '#b13e36', primary: '#454540', canvas: '#ffffff',
+        rowHover: '#f5f5f1', rowSelected: '#ecece6', rowSelectedHover: '#e4e4dd',
+        choiceSelected: '#dfdfd8', choiceSelectedHover: '#d6d6ce',
+      };
   // Keep the dark CSS button fill distinct from the navigation rail.
   const selected = dark ? '#2b2b29' : colors.selected;
   const fieldTokens = {
@@ -26,6 +36,11 @@ export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: st
       --status-error: ${colors.error};
       --field-bg: ${colors.field};
       --field-hover: ${colors.hover};
+      --hover: ${colors.rowHover};
+      --canvas-row-selected: ${colors.rowSelected};
+      --canvas-row-selected-hover: ${colors.rowSelectedHover};
+      --choice-selected: ${colors.choiceSelected};
+      --choice-selected-hover: ${colors.choiceSelectedHover};
       --focus: ${colors.focus};
       --selected: ${selected};
       --control-height: ${controlMetrics.height}px;
@@ -44,19 +59,25 @@ export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: st
         colorTextSecondary: colors.muted, colorTextPlaceholder: colors.muted,
         colorBgContainer: colors.canvas, colorBorder: colors.line,
         colorFillTertiary: colors.field, colorFillSecondary: colors.hover,
-        colorBgContainerDisabled: colors.field, controlItemBgActive: colors.selected,
-        controlItemBgHover: colors.hover, controlItemBgActiveHover: colors.hover,
+        colorBgContainerDisabled: colors.field, controlItemBgActive: colors.rowSelected,
+        controlItemBgHover: colors.rowHover, controlItemBgActiveHover: colors.rowSelectedHover,
         controlOutline: colors.focus, controlOutlineWidth: 1,
         borderRadius: controlMetrics.radius,
         controlHeight: controlMetrics.height, controlHeightSM: 28,
         fontFamily: 'var(--font-controls)',
       },
       components: {
-        Input: fieldTokens, InputNumber: fieldTokens, DatePicker: { ...fieldTokens, cellActiveWithRangeBg: colors.selected },
+        Input: fieldTokens, InputNumber: fieldTokens,
+        DatePicker: {
+          ...fieldTokens,
+          colorBgElevated: colors.canvas, borderRadiusLG: 12,
+          cellHoverBg: colors.rowHover, cellActiveWithRangeBg: colors.rowSelected,
+          colorPrimary: colors.text, colorTextLightSolid: colors.canvas,
+        },
         Select: {
           ...fieldTokens, selectorBg: colors.field, activeOutlineColor: colors.focus,
-          optionSelectedBg: colors.selected, optionActiveBg: colors.hover, optionSelectedColor: colors.text,
-          optionSelectedFontWeight: 500, optionHeight: controlMetrics.height,
+          optionSelectedBg: colors.rowSelected, optionActiveBg: colors.rowHover, optionSelectedColor: colors.text,
+          optionSelectedFontWeight: 400, optionHeight: controlMetrics.height,
           multipleItemBg: colors.selected, multipleItemBorderColor: 'transparent'
         },
         Segmented: { trackBg: colors.field, itemSelectedBg: colors.selected, itemColor: colors.muted, itemSelectedColor: colors.text, itemHoverBg: colors.hover },
@@ -71,7 +92,11 @@ export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: st
           defaultHoverBorderColor: 'transparent', defaultActiveBorderColor: 'transparent', defaultHoverBg: colors.hover,
           defaultHoverColor: colors.text, defaultShadow: 'none', primaryColor: colors.canvas, primaryShadow: 'none'
         },
-        Table: { headerBg: 'transparent', rowHoverBg: colors.hover, rowSelectedBg: colors.selected, borderColor: colors.line },
+        Table: {
+          headerBg: 'transparent', headerSortHoverBg: colors.rowHover, headerSortActiveBg: 'transparent',
+          bodySortBg: 'transparent', headerSplitColor: 'transparent',
+          rowHoverBg: colors.rowHover, rowSelectedBg: colors.rowSelected, rowSelectedHoverBg: colors.rowSelectedHover, borderColor: colors.line,
+        },
         Radio: { buttonPaddingInline: 10 },
       },
     },

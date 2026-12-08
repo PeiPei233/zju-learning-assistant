@@ -1,6 +1,5 @@
 use super::{Service, ZjuAssist};
-use crate::model::{ClassroomCourse, Config, Subject};
-use crate::utils::course_folder_name;
+use crate::model::{ClassroomCourse, Subject};
 use anyhow::{anyhow, Result};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
@@ -44,7 +43,7 @@ struct SubtitleResponse {
     list: Vec<SubtitleItem>,
 }
 
-fn scheduled_subject(course: &Value, day: &Value, response: &Value, config: &Config) -> Subject {
+fn scheduled_subject(course: &Value, day: &Value, response: &Value) -> Subject {
     let course_name = course["title"].as_str().unwrap_or_default().trim();
     let lecturer_name = course["realname"].as_str().unwrap_or_default().trim();
     let term_name = [course, day, response]
@@ -52,16 +51,6 @@ fn scheduled_subject(course: &Value, day: &Value, response: &Value, config: &Con
         .filter_map(|value| value["term_name"].as_str())
         .find(|name| !name.trim().is_empty())
         .unwrap_or_default();
-    let path = Path::new(&config.save_path)
-        .join(course_folder_name(
-            &config.course_folder_format,
-            course_name,
-            lecturer_name,
-            term_name,
-        ))
-        .to_string_lossy()
-        .into_owned();
-
     Subject {
         course_id: course["id"].as_str().unwrap().parse().unwrap(),
         sub_id: course["sub_id"].as_str().unwrap().parse().unwrap(),
@@ -72,7 +61,7 @@ fn scheduled_subject(course: &Value, day: &Value, response: &Value, config: &Con
             .trim()
             .to_owned(),
         lecturer_name: lecturer_name.to_owned(),
-        path,
+        term_name: term_name.trim().to_owned(),
         ppt_image_urls: Vec::new(),
     }
 }
@@ -117,14 +106,13 @@ impl ZjuAssist {
         if !self.is_login() {
             return Err(anyhow!("Not login"));
         }
-        let token = self.get_token();
-        if let Err(_) = token {
+        if self.get_token().is_err() {
             self.ensure_service(Service::Classroom, true).await?;
         }
         Ok(())
     }
 
-    pub async fn get_month_subs(&self, month: &str, config: &Config) -> Result<Vec<Subject>> {
+    pub async fn get_month_subs(&self, month: &str) -> Result<Vec<Subject>> {
         self.ensure_service(Service::Classroom, false).await?;
         if !self.is_login() {
             return Err(anyhow!("Not login"));
@@ -150,7 +138,7 @@ impl ZjuAssist {
         for day in list {
             let courses = day["course"].as_array().unwrap();
             for course in courses {
-                subs.push(scheduled_subject(course, day, &json, config));
+                subs.push(scheduled_subject(course, day, &json));
             }
         }
         Ok(subs)
@@ -160,7 +148,6 @@ impl ZjuAssist {
         &self,
         start: &str, // format: 2021-05-01
         end: &str,
-        config: &Config,
     ) -> Result<Vec<Subject>> {
         self.ensure_service(Service::Classroom, false).await?;
         if !self.is_login() {
@@ -192,12 +179,12 @@ impl ZjuAssist {
                 for data in list.values() {
                     let courses = data["course"].as_array().unwrap();
                     for course in courses {
-                        subs.push(scheduled_subject(course, data, &json, config));
+                        subs.push(scheduled_subject(course, data, &json));
                     }
                 }
             }
 
-            date = date + chrono::Duration::try_days(1).unwrap();
+            date += chrono::Duration::try_days(1).unwrap();
         }
 
         Ok(subs)
@@ -336,7 +323,7 @@ impl ZjuAssist {
                             sub_id,
                             sub_name,
                             lecturer_name,
-                            path: String::new(), // The caller resolves the course folder.
+                            term_name: String::new(),
                             ppt_image_urls: Vec::new(),
                         });
                     }
@@ -401,25 +388,10 @@ impl ZjuAssist {
         Ok(res)
     }
 
-    pub async fn fetch_sub_ppt_urls(
-        &self,
-        config: &Config,
-        subs: Vec<Subject>,
-    ) -> Result<Vec<Subject>> {
+    pub async fn fetch_sub_ppt_urls(&self, subs: Vec<Subject>) -> Result<Vec<Subject>> {
         let mut new_subs = Vec::new();
         let mut tasks: Vec<JoinHandle<Result<Subject>>> = Vec::new();
-        for mut sub in subs {
-            if sub.path.is_empty() {
-                sub.path = Path::new(&config.save_path)
-                    .join(course_folder_name(
-                        &config.course_folder_format,
-                        &sub.course_name,
-                        &sub.lecturer_name,
-                        "",
-                    ))
-                    .to_string_lossy()
-                    .into_owned();
-            }
+        for sub in subs {
             let zju_assist = self.clone();
             let task = tokio::task::spawn(async move {
                 let urls = match zju_assist.get_ppt_urls(sub.course_id, sub.sub_id).await {

@@ -1,5 +1,6 @@
 use crate::model::{Config, Progress};
 use crate::zju_assist::SubtitleContent;
+use chrono::{DateTime, Utc};
 use image::{ColorType, GenericImageView, ImageFormat};
 use log::info;
 use miniz_oxide::deflate::{compress_to_vec_zlib, CompressionLevel};
@@ -18,7 +19,7 @@ use tauri_plugin_opener::OpenerExt;
 #[cfg(target_os = "macos")]
 use {
     super::macos::add_event,
-    chrono::{DateTime, Local, Utc},
+    chrono::Local,
     std::process::Command,
     tauri::{path::BaseDirectory, Manager},
 };
@@ -299,16 +300,44 @@ pub fn rsa_no_padding(src: &str, modulus: &str, exponent: &str) -> String {
         .collect()
 }
 
+pub(crate) fn validate_todo_export(location: &str, todos: &[Value]) -> Result<(), &'static str> {
+    match location {
+        "ics" | "calendar" | "caldav_calendar"
+            if !todos.iter().any(|todo| {
+                todo["end_time"]
+                    .as_str()
+                    .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+                    .is_some()
+            }) =>
+        {
+            Err("暂无带截止时间的待办可导出")
+        }
+        "reminder" | "caldav_tasks" if todos.is_empty() => Err("暂无待办事项可导出"),
+        _ => Ok(()),
+    }
+}
+
+pub(crate) fn todos_by_deadline(todos: &[Value]) -> (Vec<(DateTime<Utc>, &Value)>, Vec<&Value>) {
+    let mut dated = Vec::new();
+    let mut undated = Vec::new();
+    for todo in todos {
+        match todo["end_time"]
+            .as_str()
+            .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+        {
+            Some(deadline) => dated.push((deadline, todo)),
+            None => undated.push(todo),
+        }
+    }
+    dated.sort_by_key(|(deadline, _)| *deadline);
+    (dated, undated)
+}
+
 pub fn export_todo_ics(
     todo_list: Vec<Value>,
     ics_path: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let todo_list = todo_list
-        .iter()
-        .filter(|todo| !todo["end_time"].is_null())
-        .map(|todo| todo.clone())
-        .collect::<Vec<_>>();
-
+    validate_todo_export("ics", &todo_list)?;
     let mut ics_file = std::fs::File::create(ics_path)?;
 
     // write ics head
@@ -316,12 +345,14 @@ pub fn export_todo_ics(
     writeln!(ics_file, "VERSION:2.0")?;
     writeln!(ics_file, "PRODID:-//Learning in ZJU//EN")?;
 
-    for todo in todo_list.iter() {
-        let end_time = todo["end_time"]
+    for todo in &todo_list {
+        let Some(deadline) = todo["end_time"]
             .as_str()
-            .unwrap_or("1970-01-01T00:00:00Z")
-            .replace("-", "")
-            .replace(":", "");
+            .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+        else {
+            continue;
+        };
+        let end_time = deadline.format("%Y%m%dT%H%M%SZ");
         let course_name = todo["course_name"].as_str().unwrap();
         let title = todo["title"].as_str().unwrap();
         let url = format!(
@@ -485,6 +516,7 @@ pub async fn export_todo_to_destination(
         return Ok(None);
     }
     if location.starts_with("ics") {
+        validate_todo_export("ics", &todo_list)?;
         #[cfg(desktop)]
         window.set_focus().map_err(|error| error.to_string())?;
         let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -510,26 +542,8 @@ pub async fn export_todo_to_destination(
     }
     #[cfg(target_os = "macos")]
     return tokio::task::spawn_blocking(move || {
-        let mut todo_list_with_end_time = todo_list
-            .iter()
-            .filter(|todo| !todo["end_time"].is_null())
-            .map(|todo| todo.clone())
-            .collect::<Vec<_>>();
-
-        todo_list_with_end_time.sort_by(|a, b| {
-            let a = a["end_time"].as_str().unwrap_or("1970-01-01T00:00:00Z");
-            let b = b["end_time"].as_str().unwrap_or("1970-01-01T00:00:00Z");
-
-            let a = a
-                .parse::<DateTime<Utc>>()
-                .unwrap_or("1970-01-01T00:00:00Z".parse().unwrap());
-            let b = b
-                .parse::<DateTime<Utc>>()
-                .unwrap_or("1970-01-01T00:00:00Z".parse().unwrap());
-
-            a.cmp(&b)
-        });
-
+        validate_todo_export(&location, &todo_list)?;
+        let (dated, undated) = todos_by_deadline(&todo_list);
         let app_name = match location.as_str() {
             "calendar" => "日历 App ",
             "reminder" => "提醒事项 App ",
@@ -545,12 +559,7 @@ pub async fn export_todo_to_destination(
             .resolve(script_path, BaseDirectory::Resource)
             .map_err(|error| error.to_string())?;
 
-        for todo in todo_list_with_end_time.iter() {
-            let end_time = todo["end_time"]
-                .as_str()
-                .unwrap_or("1970-01-01T00:00:00Z")
-                .parse::<DateTime<Utc>>()
-                .unwrap_or("1970-01-01T00:00:00Z".parse().unwrap());
+        for (end_time, todo) in dated {
             let course_name = todo["course_name"].as_str().unwrap();
             let title = todo["title"].as_str().unwrap();
             let url = format!(
@@ -591,28 +600,26 @@ pub async fn export_todo_to_destination(
 
         if location == "reminder" {
             // add those with no end time to reminder
-            for todo in todo_list.iter() {
-                if todo["end_time"].is_null() {
-                    let course_name = todo["course_name"].as_str().unwrap();
-                    let title = todo["title"].as_str().unwrap();
-                    let url = format!(
-                        "https://courses.zju.edu.cn/course/{}/learning-activity#/{}?view=scores",
-                        todo["course_id"].as_i64().unwrap(),
-                        todo["id"].as_i64().unwrap()
-                    );
+            for todo in undated {
+                let course_name = todo["course_name"].as_str().unwrap();
+                let title = todo["title"].as_str().unwrap();
+                let url = format!(
+                    "https://courses.zju.edu.cn/course/{}/learning-activity#/{}?view=scores",
+                    todo["course_id"].as_i64().unwrap(),
+                    todo["id"].as_i64().unwrap()
+                );
 
-                    let res = Command::new("osascript")
-                        .arg(&script_path)
-                        .arg(&title)
-                        .arg("None")
-                        .arg(&course_name)
-                        .arg(&url)
-                        .output()
-                        .map_err(|err| err.to_string());
-                    let output = res?;
-                    if !output.status.success() {
-                        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
-                    }
+                let res = Command::new("osascript")
+                    .arg(&script_path)
+                    .arg(&title)
+                    .arg("None")
+                    .arg(&course_name)
+                    .arg(&url)
+                    .output()
+                    .map_err(|err| err.to_string());
+                let output = res?;
+                if !output.status.success() {
+                    return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
                 }
             }
         }

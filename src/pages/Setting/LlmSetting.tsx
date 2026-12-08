@@ -117,15 +117,15 @@ export default function LlmSetting() {
       <div className="llm-settings-body" ref={bodyRef}>
         <section className="llm-section" aria-label="连接配置">
           <SettingField label="API 地址" htmlFor="llm_api_base" description="填写服务提供的完整 API 地址，包含 http 或 https。" error={errors.llm_api_base}>{descriptionId => <>
-            <Input {...inputProps('llm_api_base')} disabled={locked} placeholder="请输入 API 地址" aria-describedby={[descriptionId, inputProps('llm_api_base')['aria-describedby']].filter(Boolean).join(' ')} />
+            <Input {...inputProps('llm_api_base')} disabled={testingLlm} placeholder="请输入 API 地址" aria-describedby={[descriptionId, inputProps('llm_api_base')['aria-describedby']].filter(Boolean).join(' ')} />
           </>}</SettingField>
           <SettingField label="API Key" htmlFor="llm_api_key" error={errors.llm_api_key}>
-            <Input.Password {...inputProps('llm_api_key')} disabled={locked} placeholder="请输入 API Key" autoComplete="off"
+            <Input.Password {...inputProps('llm_api_key')} disabled={testingLlm} placeholder="请输入 API Key" autoComplete="off"
               visibilityToggle={{ visible: showApiKey, onVisibleChange: setShowApiKey }} />
           </SettingField>
           <SettingField label="模型名称" htmlFor="llm_model" error={errors.llm_model}>
             <div className="llm-model-control">
-              <Input {...inputProps('llm_model')} disabled={locked} placeholder="请输入模型名称" />
+              <Input {...inputProps('llm_model')} disabled={testingLlm} placeholder="请输入模型名称" />
               <ActionButton disabled={locked} aria-busy={testingLlm} onClick={handleTestLlm}>
                 {testingLlm ? <LoadingOutlined spin /> : <ApiOutlined />}<span>{testingLlm ? '正在测试' : '测试连接'}</span>
               </ActionButton>
@@ -142,7 +142,7 @@ export default function LlmSetting() {
           <SettingField label="总结提示词" htmlFor="llm_prompt" stacked action={
             <ActionButton disabled={locked || (draft.llm_prompt ?? '') === defaultPrompt} onClick={() => change('llm_prompt', defaultPrompt, 0)}><ReloadOutlined />恢复默认</ActionButton>
           }>
-            <TextArea id="llm_prompt" disabled={locked} value={draft.llm_prompt ?? ''} onChange={event => change('llm_prompt', event.target.value, 800)} onBlur={() => { void autosave.save(['llm_prompt']); }} rows={4} placeholder="请输入总结提示词" />
+            <TextArea id="llm_prompt" disabled={testingLlm} value={draft.llm_prompt ?? ''} onChange={event => change('llm_prompt', event.target.value, 800)} onBlur={() => { void autosave.save(['llm_prompt']); }} rows={4} placeholder="请输入总结提示词" />
           </SettingField>
         </section>
       </div>

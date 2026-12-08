@@ -1,3 +1,4 @@
+use super::validate_todo_export;
 use crate::model::Config;
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
@@ -647,12 +648,13 @@ pub async fn export(
     component: &str,
     legacy_path: &Path,
 ) -> Result<String> {
-    let connection = Connection::new(config)?;
-    let selected = if component == "VEVENT" {
-        &config.caldav_calendar
-    } else {
-        &config.caldav_task_list
+    let (location, selected) = match component {
+        "VEVENT" => ("caldav_calendar", &config.caldav_calendar),
+        "VTODO" => ("caldav_tasks", &config.caldav_task_list),
+        _ => bail!("不支持的 CalDAV 导出类型"),
     };
+    validate_todo_export(location, &todos).map_err(anyhow::Error::msg)?;
+    let connection = Connection::new(config)?;
     if selected.is_empty() {
         bail!("请先前往“设置 → 下载与同步 → CalDAV”，选择目标日历或待办列表");
     }
@@ -677,9 +679,8 @@ pub async fn export(
     for todo in &todos {
         if let Some(date) = todo["end_time"]
             .as_str()
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .and_then(|s| s.parse::<DateTime<Utc>>().ok())
         {
-            let date = date.with_timezone(&Utc);
             start = start.min(
                 (date - chrono::Duration::days(1))
                     .format("%Y%m%dT%H%M%SZ")
@@ -698,7 +699,12 @@ pub async fn export(
     let mut success = 0;
     let mut errors = Vec::new();
     for todo in todos {
-        if component == "VEVENT" && todo["end_time"].is_null() {
+        if component == "VEVENT"
+            && todo["end_time"]
+                .as_str()
+                .and_then(|s| s.parse::<DateTime<Utc>>().ok())
+                .is_none()
+        {
             continue;
         }
         let result: Result<()> = async {

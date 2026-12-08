@@ -31,10 +31,12 @@ html body {
   --line: #e6e6e1;
   --text: #292927;
   --muted: #64645e;
-  --canvas-row-selected: #efefeb;
-  --panel-row-hover: #edede9;
-  --panel-row-selected: #e7e7e2;
-  --hover: #f5f5f1;
+  --panel-row-hover: #ecece7;
+  --panel-row-selected: #e3e3dc;
+  --panel-row-selected-hover: #dadad2;
+  --rail-hover: rgb(0 0 0 / 0.035);
+  --rail-selected: rgb(0 0 0 / 0.07);
+  --rail-selected-hover: rgb(0 0 0 / 0.105);
   --navigation-rail-width: 52px;
   --sidebar-toggle-size: 28px;
   --chrome-height: 0px;
@@ -136,10 +138,14 @@ input:focus-visible {
   cursor: pointer;
 }
 
-.icon-button:hover,
+.icon-button:hover:not(:disabled),
 .icon-button.is-active {
   background: var(--selected);
   color: var(--text);
+}
+
+.window-chrome .icon-button:hover:not(:disabled) {
+  background: var(--rail-hover);
 }
 
 .text-button {
@@ -194,7 +200,11 @@ input:focus-visible {
 }
 
 .primary-button:hover:not(:disabled) {
-  opacity: .85;
+  background: color-mix(in srgb, var(--text) 88%, var(--canvas));
+}
+
+.primary-button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 78%, var(--canvas));
 }
 
 .status-badge .ant-badge-dot,
@@ -283,7 +293,7 @@ a:hover .status-badge .ant-badge-count {
 
 .selection-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
@@ -291,11 +301,17 @@ a:hover .status-badge .ant-badge-count {
   color: var(--muted);
 }
 
-.selection-status {
-  margin-right: auto;
+.selection-actions {
   display: flex;
   align-items: center;
-  font-size: var(--font-size-sm);
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.selection-actions > .text-button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .selection-table .ant-table {
@@ -313,9 +329,18 @@ a:hover .status-badge .ant-badge-count {
   cursor: pointer;
 }
 
-.selection-table .ant-table-tbody>tr.selected-row>td,
-.selection-table .ant-table-tbody>tr.selected-row:hover>td {
+.selection-table .ant-table-tbody>tr:hover>td,
+.selection-table .ant-table-tbody>tr>td.ant-table-cell-row-hover {
+  background: var(--hover);
+}
+
+.selection-table .ant-table-tbody>tr.selected-row>td {
   background: var(--canvas-row-selected);
+}
+
+.selection-table .ant-table-tbody>tr.selected-row:hover>td,
+.selection-table .ant-table-tbody>tr.selected-row>td.ant-table-cell-row-hover {
+  background: var(--canvas-row-selected-hover);
 }
 
 .selection-table .ant-table-tbody>tr>td {
@@ -353,10 +378,12 @@ a:hover .status-badge .ant-badge-count {
   --line: #30302e;
   --text: #e4e4df;
   --muted: #a2a29c;
-  --canvas-row-selected: #2b2b29;
-  --panel-row-hover: #282827;
-  --panel-row-selected: #30302e;
-  --hover: #242423;
+  --panel-row-hover: #2a2a28;
+  --panel-row-selected: #323230;
+  --panel-row-selected-hover: #3a3a37;
+  --rail-hover: rgb(255 255 255 / 0.05);
+  --rail-selected: rgb(255 255 255 / 0.09);
+  --rail-selected-hover: rgb(255 255 255 / 0.13);
 }
 
 :root[data-theme="dark"] .status-badge .ant-badge-count {
@@ -485,29 +512,13 @@ a:hover .status-badge .ant-badge-count {
   line-height: 20px;
 }
 
-.fetch-state-retry {
-  border: 0;
-  background: transparent;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.fetch-state-retry:hover {
-  color: var(--text);
-}
-
-.fetch-state-retry:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-  border-radius: 7px;
-}
-
 .fetch-state>.anticon {
   font-size: 20px;
 }
 
 .fetch-state-inline {
   flex: none;
+  min-width: 0;
   min-height: 0;
   padding: 0;
   flex-direction: row;
@@ -516,11 +527,8 @@ a:hover .status-badge .ant-badge-count {
 }
 
 .fetch-state-inline>.anticon {
+  flex-shrink: 0;
   font-size: 12px;
-}
-
-.resource-selection>.fetch-state-inline {
-  gap: 6px;
 }
 
 .resource-rows>.fetch-state {

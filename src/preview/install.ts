@@ -1,9 +1,7 @@
 import { setPreviewBackend } from '../bridge';
 import type { ClassroomCourse, LearningCourse } from '../model';
-import { courses, uploads, subjects, classroomCourses, classroomSubjects, scores, makePreviewScores, makePreviewTodos, defaultConfig } from './fixtures';
+import { academicYears, semesters, learningCourseMetadata, courses, uploads, subjects, classroomCourses, classroomSubjects, scores, makePreviewScores, makePreviewTodos, defaultConfig } from './fixtures';
 
-const academicYears = [{ id: 1, name: '2026—2027', sort: 2 }, { id: 2, name: '2025—2026', sort: 1 }];
-const semesters = [{ id: 1, name: '2026-2027秋冬', sort: 2, academic_year_id: 1 }, { id: 2, name: '2026-2027春夏', sort: 1, academic_year_id: 1 }];
 const previewPathComponent = (name: string) => name.replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').trimStart().replace(/[\s.]+$/u, '');
 
 /** Only installed by the dev-only bootstrap. Never falls through to the real backend. */
@@ -22,16 +20,10 @@ export function installPreview() {
     return `${config.save_path.replace(/\/$/, '')}/${segments.filter(Boolean).join('-')}`;
   };
   const uploadsForCourses = (selectedCourses: LearningCourse[]) => {
-    const paths = new Map(selectedCourses.map(course => {
-      const teachers = [...new Set((course.instructors ?? []).map(teacher => teacher.name?.trim()).filter(Boolean))];
-      const teacher = teachers.length > 2 ? `${teachers.slice(0, 2).join('、')}等` : teachers.join('、');
-      const term = semesters.find(item => item.id === course.semester_id)?.name
-        ?? academicYears.find(item => item.id === course.academic_year_id)?.name;
-      return [course.id, coursePath(course.name, teacher, term)];
-    }));
+    const metadata = new Map(selectedCourses.map(course => [course.id, learningCourseMetadata(course)]));
     return uploads.flatMap(item => {
-      const path = paths.get(item.course_id);
-      return path ? [{ ...item, path }] : [];
+      const course = metadata.get(item.course_id);
+      return course ? [{ ...item, ...course }] : [];
     });
   };
   const theme = new URLSearchParams(window.location.search).get('theme');
@@ -141,6 +133,8 @@ export function installPreview() {
       case 'get_courses': return structuredClone(courses);
       case 'get_academic_year_list': return structuredClone(academicYears);
       case 'get_semester_list': return structuredClone(semesters);
+      case 'resolve_course_folders': return (args.courses as { course_name: string; teacher_name: string; term_name: string }[])
+        .map(course => coursePath(course.course_name, course.teacher_name, course.term_name));
       case 'get_uploads_list': return uploadsForCourses(args.courses ?? []);
       case 'get_zdbk_score': {
         const count = Number(new URLSearchParams(window.location.search).get('scoreCount') ?? scores.length);
@@ -152,15 +146,15 @@ export function installPreview() {
         return scenario === 'empty' ? [] : structuredClone(scenario === 'due' ? [{ ...previewTodos[0], end_time: nearDeadline }] : previewTodos);
       }
       case 'get_range_subs': return structuredClone(subjects
-        .filter(item => item.sub_name.slice(0, 10) >= args.startAt && item.sub_name.slice(0, 10) <= args.endAt)
-        .map(item => ({ ...item, path: coursePath(item.course_name, item.lecturer_name) })));
+        .filter(item => item.sub_name.slice(0, 10) >= args.startAt && item.sub_name.slice(0, 10) <= args.endAt));
       case 'search_courses': return structuredClone(classroomCourses.filter(item => item.course_name.includes((args.courseName || '').trim()) && item.lecturer_name.includes((args.teacherName || '').trim())));
       case 'get_course_all_sub_ppts': {
         const selectedCourses = new Map((args.courses as ClassroomCourse[]).map(course => [course.course_id, course]));
         return structuredClone(classroomSubjects.flatMap(item => {
           const course = selectedCourses.get(item.course_id);
           if (!course) return [];
-          return [{ ...item, path: coursePath(course.course_name, course.lecturer_name.trim() || item.lecturer_name, course.term_name) }];
+          return [{ ...item, course_name: course.course_name.trim() || item.course_name,
+            lecturer_name: course.lecturer_name.trim() || item.lecturer_name, term_name: course.term_name.trim() || item.term_name }];
         }));
       }
       case 'start_download_upload': case 'start_download_ppts': {
@@ -174,8 +168,8 @@ export function installPreview() {
             ? previewPathComponent(args.upload.file_name) || '未命名课件'
             : `${subject.course_name}-${subject.sub_name}`;
           const savedPath = args.upload
-            ? `${args.upload.path}/${name}`
-            : `${subject.path}/${lessonName}/${args.toPdf ? `${previewPathComponent(`${subject.course_name}-${lessonName}`)}.pdf` : 'ppt_images'}`;
+            ? `${args.path}/${name}`
+            : `${args.path}/${lessonName}/${args.toPdf ? `${previewPathComponent(`${subject.course_name}-${lessonName}`)}.pdf` : 'ppt_images'}`;
           const timer = setInterval(async () => {
             step++;
             await emit('download-progress', { id: args.id, status: step >= 6 ? 'done' : 'downloading', file_name: name, downloaded_size: Math.round(size * step / 6), total_size: size, msg: '', saved_path: step >= 6 ? savedPath : null });
@@ -206,8 +200,11 @@ export function installPreview() {
       return () => { listeners.get(event)?.delete(handler); };
     }
   });
-  window.__ZJU_PREVIEW_DATA__ = ['courses', 'all'].includes(new URLSearchParams(window.location.search).get('failure') ?? '')
-    ? { courses: [], uploads: [] }
-    : { courses, uploads: uploadsForCourses(courses) };
+  const seedCourses = ['courses', 'all'].includes(new URLSearchParams(window.location.search).get('failure') ?? '') ? [] : courses;
+  const seedUploads = uploadsForCourses(seedCourses);
+  window.__ZJU_PREVIEW_DATA__ = {
+    courses: seedCourses, uploads: seedUploads,
+    downloadTasks: seedUploads.map(upload => ({ upload, path: coursePath(upload.course_name, upload.teacher_name, upload.term_name) })),
+  };
   return () => { downloads.forEach(cancel => cancel()); downloads.clear(); listeners.clear(); setPreviewBackend(); };
 }

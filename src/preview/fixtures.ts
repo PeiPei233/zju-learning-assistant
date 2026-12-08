@@ -1,5 +1,15 @@
 import dayjs from 'dayjs';
-import { ClassroomCourse, Config, Upload, Subject } from '../model';
+import { ClassroomCourse, Config, LearningCourse, Upload, Subject } from '../model';
+
+export const academicYears = [{ id: 1, name: '2026—2027', sort: 2 }, { id: 2, name: '2025—2026', sort: 1 }];
+export const semesters = [{ id: 1, name: '2026-2027秋冬', sort: 2, academic_year_id: 1 }, { id: 2, name: '2026-2027春夏', sort: 1, academic_year_id: 1 }];
+export function learningCourseMetadata(course: LearningCourse) {
+  const teachers = [...new Set((course.instructors ?? []).map(teacher => teacher.name?.trim()).filter(Boolean))];
+  const teacher = teachers.length > 2 ? `${teachers.slice(0, 2).join('、')}等` : teachers.join('、');
+  const term = semesters.find(item => item.id === course.semester_id)?.name
+    ?? academicYears.find(item => item.id === course.academic_year_id)?.name;
+  return { course_name: course.name.trim(), teacher_name: teacher, term_name: term ?? '' };
+}
 
 export const courses = ['计算机网络', '计算机体系结构', 'Java 应用技术与企业级分布式系统开发实践（2026 年秋冬学期）', '概率论与数理统计', '数据结构与算法设计：复杂问题求解及工程实践专题', '人工智能导论'].map((name, index) => ({
   id: index + 1, name, semester_id: index < 4 ? 1 : 2, academic_year_id: 1,
@@ -14,14 +24,14 @@ const courseFiles = [
   ['课程介绍.PPT', '训练数据.XLS', 'DeepLearning_Transformer_Attention_Architecture_Training_Checkpoint_Epoch_100_Validation_Results_2026_Autumn_Final.bin'],
 ];
 export const uploads: Upload[] = courses.flatMap((course, courseIndex) => courseFiles[courseIndex].map((file_name, index) => ({
-  course_id: course.id, id: course.id * 10 + index, reference_id: course.id * 10 + index, course_name: course.name, file_name,
-  path: '', size: (index + 1) * 1024 * 1024 + course.id * 1024 * 320,
+  course_id: course.id, id: course.id * 10 + index, reference_id: course.id * 10 + index, ...learningCourseMetadata(course), file_name,
+  size: (index + 1) * 1024 * 1024 + course.id * 1024 * 320,
   activity_id: null, allow_private_wps_office_view: false,
 })));
 export const subjects: Subject[] = courses.flatMap(course => [0, 1].map(index => ({
   course_id: course.id, sub_id: course.id * 100 + index, course_name: course.name,
   sub_name: `${dayjs().startOf('week').add(index + 1, 'day').format('YYYY-MM-DD')} 09:50${course.id === 3 && index === 0 ? ' · 专题研讨：企业级分布式系统的服务治理、故障恢复与性能优化实践（第一讲及课堂答疑）' : ''}`, lecturer_name: ['张老师', '李老师', '王老师'][course.id % 3],
-  path: '', ppt_image_urls: Array.from({ length: 24 + index * 12 }, (_, page) => `preview-slide-${page}`),
+  term_name: learningCourseMetadata(course).term_name, ppt_image_urls: Array.from({ length: 24 + index * 12 }, (_, page) => `preview-slide-${page}`),
 })));
 // Search results include repeated courses across teachers/terms, as on the real service.
 export const classroomCourses: ClassroomCourse[] = [
@@ -38,10 +48,10 @@ export const classroomCourses: ClassroomCourse[] = [
 ].map(([course_name, lecturer_name, term_name], index) => ({
   course_id: 100 + index, course_name, lecturer_name, term_name,
 }));
-export const classroomSubjects: Subject[] = classroomCourses.flatMap(({ course_id, course_name, lecturer_name }) => [0, 1, 2].map(index => ({
+export const classroomSubjects: Subject[] = classroomCourses.flatMap(({ course_id, course_name, lecturer_name, term_name }) => [0, 1, 2].map(index => ({
   course_id, course_name, lecturer_name, sub_id: course_id * 100 + index,
   sub_name: `${dayjs().startOf('week').add(index + 1, 'day').format('YYYY-MM-DD')} ${index === 1 ? '13:30' : '09:50'}`,
-  path: '', ppt_image_urls: Array.from({ length: 18 + index * 13 + course_id % 7 }, (_, page) => `preview-slide-${page}`),
+  term_name, ppt_image_urls: Array.from({ length: 18 + index * 13 + course_id % 7 }, (_, page) => `preview-slide-${page}`),
 })));
 export const scores = courses.map((course, index) => ({ course_id: `2026-2027-1-${course.id.toString().padStart(5, '0')}`, course_name: course.name, grade: String(85 + index * 2), credits: String(index % 2 ? 2 : 3), grade_point: (4 + index / 10).toFixed(1), makeup_grade: '' }));
 export function makePreviewScores(count: number) {

@@ -25,6 +25,7 @@ export function useTodos() {
   const [lastSync, setLastSync] = useState<string | null>(null);
   const latest = useRef<TodoItem[]>([]);
   const snapshot = useRef<string | null>(null);
+  const consecutiveFailures = useRef(0);
   const inFlight = useRef<{ manual: boolean; foreground: boolean } | null>(null);
   const exportInFlight = useRef(false);
   const exportGeneration = useRef(0);
@@ -84,7 +85,7 @@ export function useTodos() {
     }
   }, [notification]);
 
-  const refresh = useCallback(async (manual = false) => {
+  const refresh = useCallback(async (manual = false, initial = false) => {
     if (!configState.current.ready) { await configState.current.refreshConfig(); return; }
     if (inFlight.current) {
       if (manual) {
@@ -94,8 +95,11 @@ export function useTodos() {
       }
       return;
     }
-    if (exportInFlight.current) return;
-    const request = { manual, foreground: manual || snapshot.current === null };
+    if (exportInFlight.current) {
+      if (initial) setLoading(false);
+      return;
+    }
+    const request = { manual, foreground: manual || initial };
     inFlight.current = request;
     const run = generation.current;
     if (request.foreground) setLoading(true);
@@ -110,6 +114,7 @@ export function useTodos() {
         latest.current = result;
         setItems(result);
       }
+      consecutiveFailures.current = 0;
       setError(null);
       notification.destroy('todo-refresh-error');
       setLastSync(dayjs().format('YYYY-MM-DD HH:mm:ss'));
@@ -118,7 +123,8 @@ export function useTodos() {
       if (run === generation.current && request.manual) notification.success({ title: '待办刷新成功' });
     } catch (err) {
       if (run !== generation.current) return;
-      if (request.foreground) setError(String(err));
+      consecutiveFailures.current += 1;
+      if (request.foreground || consecutiveFailures.current >= 2) setError(String(err));
       if (request.manual) notification.error({ key: 'todo-refresh-error', title: '待办刷新失败', description: String(err) });
     } finally {
       if (run === generation.current) {
@@ -158,7 +164,7 @@ export function useTodos() {
         ledger.current = new ReminderLedger(typeof localStorage === 'undefined' ? undefined : localStorage, scope || 'preview');
       } catch { /* Keep session deduplication if the account scope cannot be read. */ }
       if (run !== generation.current) return;
-      void refresh();
+      void refresh(false, true);
       timer = setInterval(() => { if (configRef.current.todo_auto_sync) void refresh(); }, 60000);
       reminderTimer = setInterval(checkReminders, 60000);
     })();

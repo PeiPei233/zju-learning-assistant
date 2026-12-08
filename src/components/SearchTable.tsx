@@ -107,8 +107,8 @@ const SearchTable = <T extends object>({
   }, [fixedBody]);
 
   return <div className="selection-table" ref={element => { host.current = element; if (element) element.inert = interactionDisabled; }}>
-    {rowSelection && <div className="selection-toolbar"><div className="selection-status">{selectionStatus ?? <span>点击勾选 · Shift 连选</span>}</div>
-      <SelectionActions className="selection-actions" selectedKeys={selected} visibleKeys={visibleRows.map(getKey)} onChange={changeSelection} disabled={interactionDisabled} />
+    {rowSelection && <div className="selection-toolbar"><div className="selection-status">{selectionStatus ?? <OverflowText text="点击勾选 · Shift 连选" />}</div>
+      <SelectionActions selectedKeys={selected} visibleKeys={visibleRows.map(getKey)} onChange={changeSelection} disabled={interactionDisabled} />
     </div>}
     <Table<T>
       {...rest}

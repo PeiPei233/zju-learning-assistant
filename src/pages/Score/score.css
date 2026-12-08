@@ -12,6 +12,17 @@
   white-space: nowrap;
 }
 
+.score-content .selection-table .ant-table-thead > tr > th.ant-table-column-sort,
+.score-content .selection-table .ant-table-column-sorter-up.active,
+.score-content .selection-table .ant-table-column-sorter-down.active {
+  color: var(--text);
+}
+
+.score-content .selection-table .ant-table-thead > tr > th.ant-table-column-has-sorters:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .score-content .selection-table .ant-table-tbody>tr[data-row-key]>td:first-child {
   white-space: nowrap;
 }

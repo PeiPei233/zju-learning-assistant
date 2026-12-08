@@ -381,6 +381,7 @@ pub fn run() {
             controller::get_homework_uploads,
             controller::download_file,
             controller::get_uploads_list,
+            controller::resolve_course_folders,
             controller::start_download_upload,
             controller::cancel_download,
             controller::open_file,

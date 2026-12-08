@@ -2,6 +2,15 @@ import { invoke } from "./bridge"
 import { bytesToSize, formatTime } from "./utils"
 import { Progress, Subject, Upload } from "./model"
 
+export function resolveCourseFolders(items: (Upload | Subject)[]): Promise<string[]> {
+  const courses = items.map(item => ({
+    course_name: item.course_name,
+    teacher_name: 'lecturer_name' in item ? item.lecturer_name : item.teacher_name,
+    term_name: item.term_name,
+  }))
+  return invoke<string[]>('resolve_course_folders', { courses })
+}
+
 export class Task {
   id: string
   runId: string
@@ -123,11 +132,11 @@ export class LearningTask extends Task {
   upload: Upload
   syncUpload: boolean
 
-  constructor(upload: Upload, syncUpload: boolean = false) {
+  constructor(upload: Upload, path: string, syncUpload: boolean = false) {
     super()
-    this.id = `${upload.reference_id}-${upload.path}`
+    this.id = `${upload.reference_id}-${path}`
     this.name = upload.file_name
-    this.path = upload.path
+    this.path = path
     this.upload = upload
     this.syncUpload = syncUpload
     this.totalSize = upload.size
@@ -136,7 +145,7 @@ export class LearningTask extends Task {
   async start(): Promise<any> {
     super.start()
     // start uploading
-    return invoke('start_download_upload', { id: this.runId, upload: this.upload, syncUpload: this.syncUpload })
+    return invoke('start_download_upload', { id: this.runId, upload: this.upload, path: this.path, syncUpload: this.syncUpload })
   }
 
   async cancel(): Promise<any> {
@@ -148,7 +157,7 @@ export class LearningTask extends Task {
   async openFile(folder: boolean): Promise<string> {
     if (this.savedPath !== null) return invoke('open_file', { path: this.savedPath, folder })
     // Keep the original file name for retries.
-    return invoke('open_file_upload', { upload: { ...this.upload, file_name: this.name }, folder })
+    return invoke('open_file_upload', { upload: { ...this.upload, file_name: this.name }, path: this.path, folder })
   }
 
   public equals(task: Task): boolean {
@@ -165,11 +174,11 @@ export class ClassroomTask extends Task {
   subject: Subject
   toPdf: boolean
 
-  constructor(subject: Subject, toPdf: boolean = true) {
+  constructor(subject: Subject, path: string, toPdf: boolean = true) {
     super()
-    this.id = `${subject.course_id}-${subject.sub_id}-${subject.path}`
+    this.id = `${subject.course_id}-${subject.sub_id}-${path}`
     this.name = `${subject.course_name}-${subject.sub_name}`
-    this.path = subject.path
+    this.path = path
     this.subject = subject
     this.toPdf = toPdf
     this.totalSize = subject.ppt_image_urls.length
@@ -178,7 +187,7 @@ export class ClassroomTask extends Task {
   async start(): Promise<any> {
     super.start()
     // start downloading
-    return invoke('start_download_ppts', { id: this.runId, subject: this.subject, toPdf: this.toPdf })
+    return invoke('start_download_ppts', { id: this.runId, subject: this.subject, path: this.path, toPdf: this.toPdf })
   }
 
   async cancel(): Promise<any> {
@@ -204,7 +213,7 @@ export class ClassroomTask extends Task {
 
   async openFile(folder: boolean): Promise<string> {
     if (this.savedPath !== null) return invoke('open_file', { path: this.savedPath, folder })
-    return invoke('open_file_ppts', { subject: this.subject, folder })
+    return invoke('open_file_ppts', { subject: this.subject, path: this.path, folder })
   }
 
   public equals(task: Task): boolean {
@@ -344,29 +353,19 @@ export class DownloadManager {
     if (started) this.publish()
   }
 
-  addTask(task: Task, reDownload: boolean = false): void {
-    // check if task already exists in queue or downloading
-    let index = this.downloading.findIndex(item => item.id === task.id)
-    if (index !== -1) {
-      return
-    }
-    index = this.queue.findIndex(item => item.id === task.id)
-    if (index !== -1) {
-      return
-    }
-    // if task is not in queue or downloading, add it to queue
-    index = this.tasks.findIndex(item => item.id === task.id)
+  addTask(task: Task, reDownload: boolean = false): boolean {
+    if (this.downloading.some(item => item.id === task.id) || this.queue.some(item => item.id === task.id)) return false
+    const index = this.tasks.findIndex(item => item.id === task.id)
     if (index === -1) {
       this.tasks.push(task)
-      this.queue.push(task)
     } else {
-      if (this.tasks[index].status === 'canceled' || reDownload) {
-        this.tasks[index] = task
-        this.queue.push(task)
-      }
+      if (this.tasks[index].status !== 'canceled' && !reDownload) return false
+      this.tasks[index] = task
     }
+    this.queue.push(task)
     this._adjustQueue()
     this.publish()
+    return true
   }
 
   cancelTask(id: string): Promise<boolean> {
@@ -438,16 +437,35 @@ export class DownloadManager {
     this.publish()
   }
 
-  async cleanUp(): Promise<boolean> {
-    // Only clear records present when clicked; failed cancellations stay visible.
-    const targets = this.tasks.map(task => ({ task, run: this.runs.get(task) }))
-    const cancellation = this.cancelAllTasks()
-    for (const { task } of targets) this.removeTask(task.id)
-    const canceled = await cancellation
-    for (const { task, run } of targets) {
-      if (this.tasks.includes(task) && this.runs.get(task) === run) this.removeTask(task.id)
+  async clearTasks(match: (task: Task) => boolean): Promise<boolean> {
+    const targets = this.tasks.filter(match)
+    const active = targets.filter(task => this.downloading.includes(task))
+    const removable = new Set(targets.filter(task => !this.downloading.includes(task)))
+
+    // Remove queued targets before releasing any active download slots.
+    for (const task of this.queue) {
+      if (removable.has(task)) task.status = 'canceled'
     }
-    return canceled && this.getDownloadingCount() === 0
+    this.queue = this.queue.filter(task => !removable.has(task))
+    this.tasks = this.tasks.filter(task => !removable.has(task))
+    for (const task of removable) {
+      this.runs.delete(task)
+      this.pendingProgress.delete(task)
+    }
+    this.publish()
+
+    const results = await Promise.all(active.map(async task => {
+      const run = this.runs.get(task)
+      if (!await this.cancelTask(task.id)) return false
+      if (this.tasks.includes(task) && this.runs.get(task) === run) this.removeTask(task.id)
+      return true
+    }))
+    return results.every(Boolean)
+  }
+
+  async cleanUp(): Promise<boolean> {
+    const cleared = await this.clearTasks(() => true)
+    return cleared && this.getDownloadingCount() === 0
   }
 
   getTasks(): Task[] {
@@ -496,7 +514,7 @@ export class DownloadManager {
 
   reDownloadAllTasks(): void {
     this.tasks.forEach(item => {
-      if ((item.status === 'canceled' || item.status === 'failed') &&
+      if (item.status === 'failed' &&
         !this.downloading.includes(item) && !this.queue.includes(item)) {
         item.status = 'pending'
         this.queue.push(item)

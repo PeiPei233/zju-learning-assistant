@@ -1,11 +1,12 @@
-use crate::model::{ClassroomCourse, Config, Progress, Subject, Upload, VersionInfo};
+use crate::model::{ClassroomCourse, Config, CourseInfo, Progress, Subject, Upload, VersionInfo};
 use crate::utils::{
     classroom_paths, course_folder_name, export_todo_to_destination, images_to_pdf,
     normalize_llm_api_url, sanitize_file_name, save_subtitle, summarize_subtitle,
+    todos_by_deadline, validate_todo_export,
 };
 use crate::zju_assist::ZjuAssist;
 
-use chrono::{DateTime, Local, NaiveDate, Utc};
+use chrono::{Local, NaiveDate};
 use dashmap::DashMap;
 use futures::{stream, StreamExt, TryStreamExt};
 use keyring::Entry;
@@ -207,31 +208,7 @@ pub async fn sync_todo_once(
         .get_todo_list()
         .await
         .map_err(|err| err.to_string())?;
-    let todo_list_no_end_time = todo_list
-        .iter()
-        .filter(|todo| todo["end_time"].is_null())
-        .map(|todo| todo.clone())
-        .collect::<Vec<_>>();
-    let mut todo_list_with_end_time = todo_list
-        .iter()
-        .filter(|todo| !todo["end_time"].is_null())
-        .map(|todo| todo.clone())
-        .collect::<Vec<_>>();
-
-    // sort todo list by end_time like 2024-06-06T12:00:00Z
-    todo_list_with_end_time.sort_by(|a, b| {
-        let a = a["end_time"].as_str().unwrap_or("1970-01-01T00:00:00Z");
-        let b = b["end_time"].as_str().unwrap_or("1970-01-01T00:00:00Z");
-
-        let a = a
-            .parse::<DateTime<Utc>>()
-            .unwrap_or("1970-01-01T00:00:00Z".parse().unwrap());
-        let b = b
-            .parse::<DateTime<Utc>>()
-            .unwrap_or("1970-01-01T00:00:00Z".parse().unwrap());
-
-        a.cmp(&b)
-    });
+    let (dated, undated) = todos_by_deadline(&todo_list);
     #[cfg(desktop)]
     let menu = Menu::new(&handle).unwrap();
     #[cfg(desktop)]
@@ -241,12 +218,8 @@ pub async fn sync_todo_once(
     ])
     .unwrap();
     if todo_list.len() > 0 {
-        for todo in todo_list_with_end_time.iter() {
-            let end_time = todo["end_time"].as_str().unwrap_or("1970-01-01T00:00:00Z");
-            let end_time = end_time
-                .parse::<DateTime<Utc>>()
-                .unwrap_or("1970-01-01T00:00:00Z".parse().unwrap())
-                .with_timezone(&Local);
+        for (end_time, todo) in dated {
+            let end_time = end_time.with_timezone(&Local);
             let course_id = todo["course_id"].as_i64().unwrap();
             let id = todo["id"].as_i64().unwrap();
             let course_name = todo["course_name"].as_str().unwrap();
@@ -266,7 +239,7 @@ pub async fn sync_todo_once(
             )
             .unwrap();
         }
-        for todo in todo_list_no_end_time.iter() {
+        for todo in undated {
             let course_id = todo["course_id"].as_i64().unwrap();
             let id = todo["id"].as_i64().unwrap();
             let course_name = todo["course_name"].as_str().unwrap();
@@ -310,7 +283,7 @@ pub async fn sync_todo_once(
                         &handle,
                         format!("export-todo-{}", location),
                         label,
-                        true,
+                        validate_todo_export(location, &todo_list).is_ok(),
                         None::<&str>,
                     )
                     .map_err(|err| err.to_string())?,
@@ -492,6 +465,27 @@ pub async fn download_file(
 }
 
 #[tauri::command]
+pub async fn resolve_course_folders(
+    config: State<'_, Arc<Mutex<Config>>>,
+    courses: Vec<CourseInfo>,
+) -> Result<Vec<String>, String> {
+    let config = config.lock().await;
+    Ok(courses
+        .iter()
+        .map(|course| {
+            Path::new(&config.save_path).join(course_folder_name(
+                &config.course_folder_format,
+                &course.course_name,
+                &course.teacher_name,
+                &course.term_name,
+            ))
+            .to_string_lossy()
+            .into_owned()
+        })
+        .collect())
+}
+
+#[tauri::command]
 pub async fn get_uploads_list(
     state: State<'_, Arc<Mutex<ZjuAssist>>>,
     config: State<'_, Arc<Mutex<Config>>>,
@@ -500,13 +494,6 @@ pub async fn get_uploads_list(
 ) -> Result<Vec<Upload>, String> {
     info!("get_uploads_list: {}", sync_upload);
     let zju_assist = state.lock().await.clone();
-    let (save_path, folder_format) = {
-        let config = config.lock().await;
-        (
-            config.save_path.clone(),
-            config.course_folder_format.clone(),
-        )
-    };
     let mut all_uploads = Vec::new();
     let mut tasks: Vec<JoinHandle<Result<Vec<Upload>, String>>> = Vec::new();
     for course in courses.as_array().unwrap() {
@@ -534,28 +521,10 @@ pub async fn get_uploads_list(
         let academic_year_id = course["academic_year_id"].as_i64();
         debug!("get_uploads_list: course - {} {}", course_id, course_name);
         let zju_assist = zju_assist.clone();
-        let save_path = save_path.clone();
-        let folder_format = folder_format.clone();
         tasks.push(tokio::task::spawn(async move {
-            let term_name = if matches!(
-                folder_format.as_str(),
-                "term_course" | "term_course_teacher"
-            ) {
-                zju_assist
-                    .course_term_name(semester_id, academic_year_id)
-                    .await
-            } else {
-                String::new()
-            };
-            let path = Path::new(&save_path)
-                .join(course_folder_name(
-                    &folder_format,
-                    &course_name,
-                    &teacher_name,
-                    &term_name,
-                ))
-                .to_string_lossy()
-                .into_owned();
+            let term_name = zju_assist
+                .course_term_name(semester_id, academic_year_id)
+                .await;
             let mut uploads = Vec::new();
             let activities_uploads = zju_assist
                 .get_activities_uploads(course_id)
@@ -567,8 +536,8 @@ pub async fn get_uploads_list(
                 let file_name = upload["name"].as_str().unwrap().to_string();
                 let size = upload["size"].as_u64().unwrap_or(1000);
                 debug!(
-                    "get_uploads_list: uploads - {} {} {} {} {}",
-                    id, reference_id, file_name, path, size
+                    "get_uploads_list: uploads - {} {} {} {}",
+                    id, reference_id, file_name, size
                 );
                 uploads.push(Upload {
                     course_id,
@@ -576,7 +545,8 @@ pub async fn get_uploads_list(
                     reference_id,
                     file_name,
                     course_name: course_name.clone(),
-                    path: path.clone(),
+                    teacher_name: teacher_name.clone(),
+                    term_name: term_name.clone(),
                     size,
                     activity_id: upload["activity_id"].as_i64(),
                     allow_private_wps_office_view: upload["allow_private_wps_office_view"]
@@ -594,8 +564,15 @@ pub async fn get_uploads_list(
     }
 
     if sync_upload {
+        let config = config.lock().await.clone();
         all_uploads.retain(|upload| {
-            let filepath = Path::new(&upload.path).join(sanitize_file_name(&upload.file_name));
+            let filepath = Path::new(&config.save_path).join(course_folder_name(
+                &config.course_folder_format,
+                &upload.course_name,
+                &upload.teacher_name,
+                &upload.term_name,
+            ))
+            .join(sanitize_file_name(&upload.file_name));
             !filepath
                 .metadata()
                 .is_ok_and(|metadata| metadata.is_file() && metadata.len() == upload.size)
@@ -612,6 +589,7 @@ pub async fn start_download_upload(
     window: Window,
     id: String,
     upload: Upload,
+    path: String,
     sync_upload: bool,
 ) -> Result<(), String> {
     info!("download_upload: {} {}", id, upload.file_name);
@@ -687,7 +665,7 @@ pub async fn start_download_upload(
         file_name = sanitize_file_name(&name);
         let response_length = response.content_length();
         total_size = response_length.unwrap_or(if is_preview { 0 } else { upload.size });
-        let dir = Path::new(&upload.path);
+        let dir = Path::new(&path);
         let filepath = dir.join(&file_name);
 
         if download_state.is_cancelled() {
@@ -876,16 +854,25 @@ pub fn open_file(handle: AppHandle, path: String, folder: bool) -> Result<(), St
 }
 
 #[tauri::command]
-pub fn open_file_upload(handle: AppHandle, upload: Upload, folder: bool) -> Result<(), String> {
+pub fn open_file_upload(
+    handle: AppHandle,
+    upload: Upload,
+    path: String,
+    folder: bool,
+) -> Result<(), String> {
     info!("open_file_upload: {} {}", upload.file_name, folder);
-    let path = Path::new(&upload.path).join(sanitize_file_name(&upload.file_name));
+    let path = Path::new(&path).join(sanitize_file_name(&upload.file_name));
     open_file(handle, path.to_string_lossy().into_owned(), folder)
 }
 
 #[tauri::command]
-pub fn open_file_ppts(handle: AppHandle, subject: Subject, folder: bool) -> Result<(), String> {
-    let (sub_dir, _, pdf_path) =
-        classroom_paths(&subject.path, &subject.course_name, &subject.sub_name);
+pub fn open_file_ppts(
+    handle: AppHandle,
+    subject: Subject,
+    path: String,
+    folder: bool,
+) -> Result<(), String> {
+    let (sub_dir, _, pdf_path) = classroom_paths(&path, &subject.course_name, &subject.sub_name);
     let images_dir = sub_dir.join("ppt_images");
     let path = if pdf_path.is_file() {
         pdf_path
@@ -935,6 +922,10 @@ pub async fn install_app_update(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri injects the four state and window arguments"
+)]
 pub async fn start_download_ppts(
     zju_assist: State<'_, Arc<Mutex<ZjuAssist>>>,
     config_state: State<'_, Arc<Mutex<Config>>>,
@@ -942,6 +933,7 @@ pub async fn start_download_ppts(
     window: Window,
     id: String,
     subject: Subject,
+    path: String,
     to_pdf: bool,
 ) -> Result<(), String> {
     info!(
@@ -951,7 +943,7 @@ pub async fn start_download_ppts(
     let download_state = CancellationToken::new();
     state.insert(id.clone(), download_state.clone());
     let (sub_dir, file_stem, pdf_path) =
-        classroom_paths(&subject.path, &subject.course_name, &subject.sub_name);
+        classroom_paths(&path, &subject.course_name, &subject.sub_name);
     let file_name = format!("{}-{}", subject.course_name, subject.sub_name);
     let total_size = subject.ppt_image_urls.len() as u64;
     let mut count = 0;
@@ -1173,6 +1165,7 @@ pub async fn start_download_playback(
     window: Window,
     id: String,
     subject: Subject,
+    path: String,
     sync_upload: bool,
 ) -> Result<(), String> {
     info!(
@@ -1198,18 +1191,18 @@ pub async fn start_download_playback(
     if !res.status().is_success() {
         debug!(
             "start_download_playback: fail {} {} {}",
-            subject.course_name, subject.sub_name, subject.path
+            subject.course_name, subject.sub_name, path
         );
         state.remove(&id);
         return Err("下载失败".to_string());
     }
 
     // create father dir if not exists
-    std::fs::create_dir_all(Path::new(&subject.path)).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(Path::new(&path)).map_err(|e| e.to_string())?;
 
     let content_length = res.content_length().unwrap_or(0);
     let file_name = format!("{}-{}.mp4", subject.course_name, subject.sub_name);
-    let filepath = Path::new(&subject.path).join(&file_name);
+    let filepath = Path::new(&path).join(&file_name);
 
     info!("download_playback - filepath: {:?}", filepath);
 
@@ -1217,7 +1210,7 @@ pub async fn start_download_playback(
     if sync_upload && filepath.exists() && filepath.metadata().unwrap().len() == content_length {
         debug!(
             "download_playback: skip {} {} {}",
-            subject.course_name, subject.sub_name, subject.path
+            subject.course_name, subject.sub_name, path
         );
         window
             .emit(
@@ -1235,7 +1228,7 @@ pub async fn start_download_playback(
             .unwrap();
         info!(
             "download_playback: done {} {} {}",
-            subject.course_name, subject.sub_name, subject.path
+            subject.course_name, subject.sub_name, path
         );
         return Ok(());
     }
@@ -1274,7 +1267,7 @@ pub async fn start_download_playback(
                     .unwrap();
                 info!(
                     "download_playback: fail {} {} {} {}",
-                    subject.course_name, subject.sub_name, subject.path, err
+                    subject.course_name, subject.sub_name, path, err
                 );
                 // clean up
                 let res = tokio::fs::remove_file(&filepath.clone())
@@ -1334,7 +1327,7 @@ pub async fn start_download_playback(
                     .unwrap();
                 info!(
                     "download_playback: fail {} {} {} {}",
-                    subject.course_name, subject.sub_name, subject.path, err
+                    subject.course_name, subject.sub_name, path, err
                 );
                 // clean up
                 let res = tokio::fs::remove_file(&filepath.clone())
@@ -1384,7 +1377,7 @@ pub async fn start_download_playback(
             .unwrap();
         info!(
             "download_playback: done {} {} {}",
-            subject.course_name, subject.sub_name, subject.path
+            subject.course_name, subject.sub_name, path
         );
     });
 
@@ -1394,7 +1387,6 @@ pub async fn start_download_playback(
 #[tauri::command]
 pub async fn get_sub_ppt_urls(
     zju_assist: State<'_, Arc<Mutex<ZjuAssist>>>,
-    config: State<'_, Arc<Mutex<Config>>>,
     subs: Vec<Subject>,
 ) -> Result<Vec<Subject>, String> {
     info!("get_sub_ppt_urls");
@@ -1403,9 +1395,8 @@ pub async fn get_sub_ppt_urls(
         .keep_classroom_alive()
         .await
         .map_err(|err| err.to_string())?;
-    let config = config.lock().await.clone();
     zju_assist
-        .fetch_sub_ppt_urls(&config, subs)
+        .fetch_sub_ppt_urls(subs)
         .await
         .map_err(|error| error.to_string())
 }
@@ -1413,7 +1404,6 @@ pub async fn get_sub_ppt_urls(
 #[tauri::command]
 pub async fn get_range_subs(
     state: State<'_, Arc<Mutex<ZjuAssist>>>,
-    config: State<'_, Arc<Mutex<Config>>>,
     start_at: String, // format: 2021-05-01
     end_at: String,
 ) -> Result<Vec<Subject>, String> {
@@ -1423,7 +1413,6 @@ pub async fn get_range_subs(
         .keep_classroom_alive()
         .await
         .map_err(|err| err.to_string())?;
-    let config = Arc::new(config.lock().await.clone());
     let mut subs = Vec::new();
     let mut tasks: Vec<JoinHandle<Result<Vec<Subject>, String>>> = Vec::new();
     let start = NaiveDate::parse_from_str(&start_at, "%Y-%m-%d").unwrap();
@@ -1432,15 +1421,14 @@ pub async fn get_range_subs(
     while date <= end {
         let date_str = date.format("%Y-%m-%d").to_string();
         let zju_assist = zju_assist.clone();
-        let config = Arc::clone(&config);
         tasks.push(tokio::task::spawn(async move {
             let sub = zju_assist
-                .get_range_subs(&date_str, &date_str, &config)
+                .get_range_subs(&date_str, &date_str)
                 .await
                 .map_err(|err| err.to_string())?;
             Ok(sub)
         }));
-        date = date + chrono::Duration::try_days(1).unwrap();
+        date += chrono::Duration::try_days(1).unwrap();
     }
 
     for task in tasks {
@@ -1449,7 +1437,7 @@ pub async fn get_range_subs(
     }
 
     zju_assist
-        .fetch_sub_ppt_urls(&config, subs)
+        .fetch_sub_ppt_urls(subs)
         .await
         .map_err(|error| error.to_string())
 }
@@ -1457,7 +1445,6 @@ pub async fn get_range_subs(
 #[tauri::command]
 pub async fn get_month_subs(
     state: State<'_, Arc<Mutex<ZjuAssist>>>,
-    config: State<'_, Arc<Mutex<Config>>>,
     month: String,
 ) -> Result<Vec<Subject>, String> {
     info!("get_month_subs: {}", month);
@@ -1466,13 +1453,12 @@ pub async fn get_month_subs(
         .keep_classroom_alive()
         .await
         .map_err(|err| err.to_string())?;
-    let config = config.lock().await.clone();
     let subs = zju_assist
-        .get_month_subs(&month, &config)
+        .get_month_subs(&month)
         .await
         .map_err(|err| err.to_string())?;
     zju_assist
-        .fetch_sub_ppt_urls(&config, subs)
+        .fetch_sub_ppt_urls(subs)
         .await
         .map_err(|error| error.to_string())
 }
@@ -1498,7 +1484,6 @@ pub async fn search_courses(
 #[tauri::command]
 pub async fn get_course_all_sub_ppts(
     state: State<'_, Arc<Mutex<ZjuAssist>>>,
-    config: State<'_, Arc<Mutex<Config>>>,
     courses: Vec<ClassroomCourse>,
 ) -> Result<Vec<Subject>, String> {
     info!("get_course_all_sub_ppts");
@@ -1507,7 +1492,6 @@ pub async fn get_course_all_sub_ppts(
         .keep_classroom_alive()
         .await
         .map_err(|error| error.to_string())?;
-    let config = config.lock().await.clone();
     let mut subs = Vec::new();
     for course in courses {
         let lessons = zju_assist
@@ -1515,30 +1499,20 @@ pub async fn get_course_all_sub_ppts(
             .await
             .map_err(|error| error.to_string())?;
         subs.extend(lessons.into_iter().map(|mut lesson| {
-            let course_name = if course.course_name.trim().is_empty() {
-                &lesson.course_name
-            } else {
-                &course.course_name
-            };
-            let lecturer_name = if course.lecturer_name.trim().is_empty() {
-                &lesson.lecturer_name
-            } else {
-                &course.lecturer_name
-            };
-            lesson.path = Path::new(&config.save_path)
-                .join(course_folder_name(
-                    &config.course_folder_format,
-                    course_name,
-                    lecturer_name,
-                    &course.term_name,
-                ))
-                .to_string_lossy()
-                .into_owned();
+            if !course.course_name.trim().is_empty() {
+                lesson.course_name.clone_from(&course.course_name);
+            }
+            if !course.lecturer_name.trim().is_empty() {
+                lesson.lecturer_name.clone_from(&course.lecturer_name);
+            }
+            if !course.term_name.trim().is_empty() {
+                lesson.term_name.clone_from(&course.term_name);
+            }
             lesson
         }));
     }
     zju_assist
-        .fetch_sub_ppt_urls(&config, subs)
+        .fetch_sub_ppt_urls(subs)
         .await
         .map_err(|error| error.to_string())
 }

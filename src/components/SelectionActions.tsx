@@ -11,7 +11,7 @@ export default function SelectionActions({ selectedKeys, visibleKeys, onChange, 
 }) {
   const selected = new Set(selectedKeys);
   const allSelected = visibleKeys.length > 0 && visibleKeys.every(key => selected.has(key));
-  return <div className={className}>
+  return <div className={className ? `selection-actions ${className}` : 'selection-actions'}>
     <button className="text-button" disabled={disabled || !visibleKeys.length || allSelected}
       onClick={() => onChange([...new Set([...selectedKeys, ...visibleKeys])])}>{label}</button>
     <button className="text-button" disabled={disabled || !selectedKeys.length} onClick={() => onChange([])}>清空</button>

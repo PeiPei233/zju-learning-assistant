@@ -83,8 +83,8 @@ export function calculateScoreTotals(rows: readonly { grade: string; grade_point
   }, { gp: 0, credit: 0 });
 }
 
-/** Credit-weighted percentage grade; textual and missing grades do not participate. */
-export function calculateAverageGrade(rows: readonly { grade: string; credits: string }[]) {
+/** Credit-weighted percentage grade, or null if no numeric grade contributes credits. */
+export function calculateAverageGradeOrNull(rows: readonly { grade: string; credits: string }[]) {
   let weightedGrade = 0;
   let credits = 0;
   for (const row of rows) {
@@ -95,7 +95,17 @@ export function calculateAverageGrade(rows: readonly { grade: string; credits: s
     weightedGrade += grade * credit;
     credits += credit;
   }
-  return credits ? weightedGrade / credits : 0;
+  return credits ? weightedGrade / credits : null;
+}
+
+export function calculateAverageGrade(rows: readonly { grade: string; credits: string }[]) {
+  return calculateAverageGradeOrNull(rows) ?? 0;
+}
+
+export function sameSelection<K>(previous: readonly K[], next: readonly K[]): boolean {
+  if (previous.length !== next.length) return false;
+  const selected = new Set(previous);
+  return next.every(key => selected.has(key));
 }
 
 /** Refresh selection without letting filters or sorting select additional rows. */

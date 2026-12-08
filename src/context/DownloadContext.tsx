@@ -16,8 +16,8 @@ export const DownloadProvider = ({ children }: { children: ReactNode }) => {
   if (!managerRef.current) {
     managerRef.current = new DownloadManager();
     const preview = getPreviewData();
-    if (preview) managerRef.current.tasks = preview.uploads.map((upload, index) => {
-      const task = new LearningTask(upload);
+    if (preview) managerRef.current.tasks = preview.downloadTasks.map(({ upload, path }, index) => {
+      const task = new LearningTask(upload, path);
       task.status = ['done', 'failed', 'canceled'][index % 3];
       task.progress = index % 3 === 0 ? 1 : 0;
       task.errorMessage = index % 3 === 1 ? '模拟网络错误，可点击重试' : '';

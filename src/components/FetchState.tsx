@@ -1,10 +1,8 @@
-import { LoadingOutlined, ReloadOutlined } from '@ant-design/icons';
+import { LoadingOutlined } from '@ant-design/icons';
+import OverflowText from './OverflowText';
 
-export default function FetchState({ label, inline = false, onRetry }: { label: string; inline?: boolean; onRetry?: () => void }) {
-  if (onRetry) return <button type="button" className="fetch-state fetch-state-retry" onClick={onRetry}>
-    <ReloadOutlined aria-hidden="true" /><span>{label}</span>
-  </button>;
+export default function FetchState({ label, inline = false }: { label: string; inline?: boolean }) {
   return <div className={`fetch-state ${inline ? 'fetch-state-inline' : ''}`} role="status" aria-live="polite">
-    <LoadingOutlined spin aria-hidden="true" /><span>{label}</span>
+    <LoadingOutlined spin aria-hidden="true" />{inline ? <OverflowText text={label} /> : <span>{label}</span>}
   </div>;
 }

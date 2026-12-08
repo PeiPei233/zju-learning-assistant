@@ -1,6 +1,10 @@
-import type { Upload } from './model';
+import type { LearningCourse, Upload } from './model';
 declare global {
   interface Window {
-    __ZJU_PREVIEW_DATA__?: { courses: { id: number; name: string; semester_id: number; academic_year_id: number }[]; uploads: Upload[] };
+    __ZJU_PREVIEW_DATA__?: {
+      courses: LearningCourse[];
+      uploads: Upload[];
+      downloadTasks: { upload: Upload; path: string }[];
+    };
   }
 }

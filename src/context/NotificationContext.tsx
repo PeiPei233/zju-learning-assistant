@@ -8,6 +8,8 @@ const icons = { success: <CheckOutlined />, error: <ExclamationCircleOutlined />
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
   const { notification } = App.useApp();
+  const notificationRef = useRef(notification);
+  notificationRef.current = notification;
   const entries = useRef(new Map<React.Key, number>());
   const sequence = useRef(0);
   const api = useMemo<NotificationInstance>(() => {
@@ -19,7 +21,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const count = merge ? (entries.current.get(key) ?? 0) + 1 : 1;
       entries.current.set(key, count);
       const { message: _message, btn: _btn, ...noticeArgs } = args;
-      notification.open({
+      notificationRef.current.open({
         ...noticeArgs, key, type,
         title: <>{title}{count > 1 && <span className="desktop-notice-count">×{count}</span>}</>,
         actions: args.actions ?? args.btn,
@@ -35,9 +37,13 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       open,
       success: args => open(args, 'success'), error: args => open(args, 'error'),
       warning: args => open(args, 'warning'), info: args => open(args, 'info'),
-      destroy: key => { if (key === undefined) entries.current.clear(); else entries.current.delete(key); notification.destroy(key); },
+      destroy: key => {
+        if (key === undefined) entries.current.clear();
+        else entries.current.delete(key);
+        notificationRef.current.destroy(key);
+      },
     };
-  }, [notification]);
+  }, []);
   return <NotificationContext.Provider value={api}>{children}</NotificationContext.Provider>;
 }
 

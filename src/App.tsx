@@ -189,6 +189,7 @@ function App() {
           a({ node: _node, href, ...props }) {
             return <a
               {...props}
+              href={href}
               onClick={(e) => {
                 e.preventDefault();
                 if (href) {

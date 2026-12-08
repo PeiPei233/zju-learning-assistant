@@ -12,7 +12,8 @@ export interface Upload {
   reference_id: number
   file_name: string
   course_name: string
-  path: string
+  teacher_name: string
+  term_name: string
   size: number
   activity_id: number | null
   allow_private_wps_office_view: boolean
@@ -41,7 +42,7 @@ export interface Subject {
   course_name: string
   sub_name: string
   lecturer_name: string
-  path: string
+  term_name: string
   ppt_image_urls: string[]
 }
 

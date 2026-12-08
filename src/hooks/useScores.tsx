@@ -7,6 +7,9 @@ import { calculateScoreTotals } from '../utils';
 import type { ScoreItem } from '../model';
 import ActionButton from '../components/ActionButton';
 
+const scoreSources = ['zdbk', 'yjsy'] as const;
+const scoreLabels = { zdbk: '本科成绩', yjsy: '研究生成绩' };
+
 export function useScores() {
   const { savedConfig: config, ready, loadError, loadingConfig, refreshConfig } = useConfig();
   const configState = useRef({ ready, refreshConfig }); configState.current = { ready, refreshConfig };
@@ -14,21 +17,25 @@ export function useScores() {
   const { notification } = useDesktopApp();
   const [score, setScore] = useState<ScoreItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [staleHint, setStaleHint] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<string | null>(null);
   const previous = useRef<ScoreItem[] | null>(null);
   const previousParts = useRef<{ zdbk: ScoreItem[] | null; yjsy: ScoreItem[] | null }>({ zdbk: null, yjsy: null });
+  const consecutiveFailures = useRef<{ zdbk: number; yjsy: number }>({ zdbk: 0, yjsy: 0 });
+  const sourceFailed = useRef({ zdbk: false, yjsy: false });
   const generation = useRef(0);
   const checkedEvaluations = useRef(new Set<string>());
   const failedEvaluations = useRef(new Set<string>());
   const flight = useRef<{ manual: boolean; foreground: boolean; promise?: Promise<void> } | null>(null);
-  const refresh = useCallback((manual = false): Promise<void> => {
+  const refresh = useCallback((manual = false, initial = false): Promise<void> => {
     if (!configState.current.ready) return configState.current.refreshConfig();
     if (flight.current) {
       if (manual) { flight.current.manual = true; flight.current.foreground = true; setLoading(true); }
       return flight.current.promise!;
     }
     const run = generation.current;
-    const request = { manual, foreground: manual || previous.current === null, promise: undefined as Promise<void> | undefined };
+    const request = { manual, foreground: manual || initial, promise: undefined as Promise<void> | undefined };
     flight.current = request;
     if (request.foreground) setLoading(true);
     request.promise = (async () => {
@@ -37,22 +44,42 @@ export function useScores() {
           invoke<ScoreItem[]>('get_zdbk_score'),
           invoke<ScoreItem[]>('get_yjsy_score'),
         ]);
+        if (run !== generation.current) return;
         const response = {
           zdbk: zdbk.status === 'fulfilled' ? zdbk.value : null,
           yjsy: yjsy.status === 'fulfilled' ? yjsy.value : null,
         };
-        const errors = [
-          zdbk.status === 'rejected' ? `本科成绩：${String(zdbk.reason)}` : null,
-          yjsy.status === 'rejected' ? `研究生成绩：${String(yjsy.reason)}` : null,
-        ].filter((error): error is string => error !== null);
-        if (run !== generation.current) return;
-        if (response.zdbk === null && response.yjsy === null) {
-          throw new Error(errors.join('\n') || '成绩获取失败');
+        const sourceErrors = {
+          zdbk: zdbk.status === 'rejected' ? `${scoreLabels.zdbk}：${String(zdbk.reason)}` : null,
+          yjsy: yjsy.status === 'rejected' ? `${scoreLabels.yjsy}：${String(yjsy.reason)}` : null,
+        };
+        for (const key of scoreSources) {
+          const failed = sourceErrors[key] !== null;
+          consecutiveFailures.current[key] = failed ? consecutiveFailures.current[key] + 1 : 0;
+          sourceFailed.current[key] = failed && (sourceFailed.current[key] || request.foreground || consecutiveFailures.current[key] >= 2);
+        }
+        const visibleFailures = scoreSources.filter(key => sourceFailed.current[key]);
+        const [failedKey] = visibleFailures;
+        setError(failedKey ? visibleFailures.map(key => sourceErrors[key]).join('\n') : null);
+        if (visibleFailures.length === 2) {
+          setStaleHint('刷新失败，显示上次结果');
+        } else if (failedKey) {
+          const label = scoreLabels[failedKey];
+          setStaleHint(previousParts.current[failedKey] !== null ? `${label}刷新失败，显示上次结果` : `${label}暂缺`);
+        } else {
+          setStaleHint(null);
+        }
+        const errors = scoreSources.flatMap(key => sourceErrors[key] ?? []);
+        if (errors.length === 2) {
+          if (request.foreground) notification.error({
+            key: 'score-refresh-error', title: '成绩刷新失败', description: errors.join('\n'),
+          });
+          return;
         }
         const parts = previousParts.current;
         // A failed source retains its last successful result; an empty array clears it.
         // A source's first successful response establishes its notification baseline.
-        const changedRows = (['zdbk', 'yjsy'] as const).flatMap(key =>
+        const changedRows = scoreSources.flatMap(key =>
           response[key] !== null && parts[key] !== null ? response[key]! : []);
         const nextParts = {
           zdbk: response.zdbk ?? parts.zdbk,
@@ -126,7 +153,9 @@ export function useScores() {
           }
         }
       } catch (err) {
-        if (run === generation.current && request.foreground) notification.error({ key: 'score-refresh-error', title: '成绩刷新失败', description: String(err) });
+        if (run === generation.current && request.foreground) notification.error({
+          key: 'score-refresh-error', title: '成绩刷新失败', description: String(err),
+        });
       } finally {
         if (run === generation.current) { flight.current = null; if (request.foreground) setLoading(false); }
       }
@@ -138,12 +167,12 @@ export function useScores() {
     const run = ++generation.current;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async (initial = false) => {
-      if (initial || configRef.current.score_auto_sync) await refresh();
+      if (initial || configRef.current.score_auto_sync) await refresh(false, initial);
       if (run === generation.current) timer = setTimeout(() => void poll(), Math.floor(Math.random() * 60000) + 60000);
     };
     void poll(true);
     return () => { generation.current = run + 1; flight.current = null; clearTimeout(timer); };
   }, [refresh, ready]);
   const totals = calculateScoreTotals(score);
-  return { score, loadingScore: ready ? loading : loadingConfig, scoreConfigError: !ready ? loadError : null, lastSyncScore: lastSync, totalGp: totals.gp, totalCredit: totals.credit, handleSyncScore: () => { void refresh(true); } };
+  return { score, loadingScore: ready ? loading : loadingConfig, scoreError: error, scoreStaleHint: staleHint, scoreConfigError: !ready ? loadError : null, lastSyncScore: lastSync, totalGp: totals.gp, totalCredit: totals.credit, handleSyncScore: () => { void refresh(true); } };
 }

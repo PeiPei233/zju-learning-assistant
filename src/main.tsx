@@ -6,7 +6,7 @@ import './design/notifications.css';
 import './pages/Login/login.css';
 import { createControlTheme, TOOLTIP_DELAY } from './design/theme';
 import './design/controls.css';
-import { useEffect, useLayoutEffect, useState, lazy, Suspense } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, lazy, Suspense } from 'react'
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -112,6 +112,13 @@ export function Main() {
   }, [appearance, isDarkMode]);
 
   const controls = createControlTheme(isDarkMode);
+  const notificationConfig = useMemo(() => ({
+    placement: 'topRight' as const,
+    top: Math.max(12, 56 - nativeHeaderHeight),
+    stack: { threshold: 3 },
+    duration: 6,
+    pauseOnHover: true,
+  }), [nativeHeaderHeight]);
   return (
     <ConfigProvider
       locale={zhCN}
@@ -120,7 +127,7 @@ export function Main() {
       tooltip={{ mouseEnterDelay: TOOLTIP_DELAY, trigger: ['hover', 'focus'] }}
     >
       <style>{controls.css}</style>
-      <AntApp notification={{ placement: 'topRight', top: Math.max(12, 56 - nativeHeaderHeight), stack: { threshold: 3 }, duration: 6, pauseOnHover: true }}>
+      <AntApp notification={notificationConfig}>
         <NotificationProvider>
           <AppConfigProvider>
             <ConfigTheme onChange={setAppearance} />

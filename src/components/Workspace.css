@@ -32,6 +32,7 @@
   --panel-inset: 18px;
   --row-hover: var(--panel-row-hover);
   --row-selected: var(--panel-row-selected);
+  --row-selected-hover: var(--panel-row-selected-hover);
   position: absolute;
   inset: 0 auto 0 0;
   width: var(--panel-width, 280px);
@@ -177,6 +178,7 @@
   gap: 10px;
   border-top: 1px solid var(--line);
   font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .workspace-footer > :last-child:not(:first-child) {
@@ -235,9 +237,16 @@
   text-align: left;
 }
 
-.context-navigation button.active,
 .context-navigation button:hover {
-  background: var(--selected);
+  background: var(--row-hover);
+}
+
+.context-navigation button.active {
+  background: var(--row-selected);
+}
+
+.context-navigation button.active:hover {
+  background: var(--row-selected-hover);
 }
 
 .context-navigation button span {
@@ -317,6 +326,7 @@
 .panel-floating .context-panel {
   --row-hover: var(--hover);
   --row-selected: var(--canvas-row-selected);
+  --row-selected-hover: var(--canvas-row-selected-hover);
   z-index: 3;
   inset: 6px auto 6px 6px;
   max-width: calc(100vw - 70px);

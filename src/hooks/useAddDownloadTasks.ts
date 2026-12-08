@@ -11,52 +11,54 @@ export function useAddDownloadTasks() {
   const { savedConfig: config, ready } = useConfig();
   const latest = useRef({ config, ready }); latest.current = { config, ready };
 
-  const addTasks = async (tasks: Task[]): Promise<boolean> => {
-    if (!latest.current.ready || tasks.length === 0) return false;
+  const addTasks = async <T extends Task>(tasks: T[]): Promise<T[]> => {
+    if (!latest.current.ready || tasks.length === 0) return [];
 
-    let exists = false;
-    for (const task of tasks) {
-      if (downloadManager.checkTaskExists(task)) {
-        exists = true;
-        break;
-      }
-    }
+    const existingCount = tasks.filter(task => downloadManager.checkTaskExists(task)).length;
+    const newCount = tasks.length - existingCount;
 
     const doAdd = (reDownload: boolean) => {
-      if (!latest.current.ready) return false;
-      tasks.forEach((task) => {
-        downloadManager.addTask(task, reDownload);
-      });
+      if (!latest.current.ready) return [];
+      const added: T[] = [];
+      for (const task of tasks) {
+        if (!reDownload && downloadManager.checkTaskExists(task)) continue;
+        if (downloadManager.addTask(task, reDownload)) added.push(task);
+      }
 
-      if (latest.current.config.auto_open_download_list) {
+      if (added.length && latest.current.config.auto_open_download_list) {
         requestDownloadPage();
       }
-      return true;
+      return added;
     };
 
-    if (exists) {
-      return new Promise<boolean>((resolve) => {
+    if (existingCount > 0) {
+      return new Promise<T[]>((resolve) => {
         const confirmation = modal.confirm({
           className: 'desktop-modal desktop-confirm',
           width: 400,
           centered: true,
+          closable: true,
+          mask: { closable: true },
           icon: null,
           title: '重新下载已有课件？',
-          content: '部分课件已在下载列表中。可重新下载，或跳过已有课件，仅添加新课件。',
+          content: newCount > 0
+            ? `所选 ${tasks.length} 个课件中有 ${existingCount} 个已在下载列表中。可全部重新下载，或仅添加其余 ${newCount} 个新课件。`
+            : tasks.length === 1 ? '所选课件已在下载列表中，是否重新下载？' : `所选 ${tasks.length} 个课件均已在下载列表中，是否重新下载？`,
           okText: '重新下载',
-          cancelText: '跳过已有课件',
+          cancelText: newCount > 0 ? '仅添加新课件' : '取消',
           focusable: { autoFocusButton: 'cancel' },
-          // Only this explicit action adds new tasks; Esc merely dismisses.
-          cancelButtonProps: {
+          cancelButtonProps: newCount > 0 ? {
             autoInsertSpace: false,
             onClick: () => {
               resolve(doAdd(false));
               confirmation.destroy();
             },
-          },
+          } : { autoInsertSpace: false },
           onOk: () => { resolve(doAdd(true)); },
-          onCancel: () => resolve(false),
-          afterClose: () => resolve(false),
+          // Ant Design calls onCancel before the secondary button’s onClick.
+          // For mixed selections, afterClose handles dismissal without a choice.
+          onCancel: newCount > 0 ? undefined : () => resolve([]),
+          afterClose: () => resolve([]),
         });
       });
     } else {

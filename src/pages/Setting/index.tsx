@@ -9,7 +9,7 @@ import Workspace from '../../components/Workspace';
 import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { Card, Input, InputNumber, Select, Segmented, Switch, Tooltip } from 'antd';
 import ActionButton from '../../components/ActionButton';
-import { EditOutlined, ReloadOutlined, SendOutlined, LoadingOutlined } from '@ant-design/icons';
+import { EditOutlined, FolderOpenOutlined, ReloadOutlined, SendOutlined, LoadingOutlined } from '@ant-design/icons';
 import { invoke, dialog } from '../../bridge';
 
 import { useConfig } from '../../context/ConfigContext';
@@ -77,6 +77,7 @@ export default function Setting({
     setDingError(error);
     return !error;
   });
+  const contentRef = useRef<HTMLDivElement>(null);
   const [section, setSection] = useState('downloads');
   const [autoLoginEnabled, setAutoLoginEnabled] = useState<boolean | null>(null);
   const [autoLoginError, setAutoLoginError] = useState<string | null>(null);
@@ -141,6 +142,17 @@ export default function Setting({
   ];
   useEffect(() => { if (!dingSave.hasDraft('ding_url')) setDingUrlInput(config.ding_url || ''); }, [config.ding_url, dingSave]);
   useEffect(() => { if (!secretSave.hasDraft('ding_secret')) setDingSecretInput(config.ding_secret || ''); }, [config.ding_secret, secretSave]);
+
+  const openSavePath = () => {
+    invoke('open_file', { path: config.save_path, folder: false }).catch(err => {
+      notification.error({
+        title: '打开下载文件夹失败',
+        description: String(err) === '下载已删除或未下载'
+          ? '保存目录不存在，请先重新选择保存位置或下载课件后再试。'
+          : String(err),
+      });
+    });
+  };
 
   const updatePath = () => {
     dialog.open({
@@ -218,17 +230,27 @@ export default function Setting({
     <PanelHeading><h2>设置</h2></PanelHeading>
     <nav className="context-navigation" aria-label="设置分类">{sections.map(item => <button key={item.key}
       className={`settings-category ${section === item.key ? 'active' : ''}`} aria-current={section === item.key ? 'page' : undefined}
-      onClick={() => setSection(item.key)}>{item.label}{item.key === 'app' && !!latestVersionData && latestVersionData.version !== currentVersion && <Tooltip title="有新版本"><span className="settings-update-dot" role="img" aria-label="有新版本" /></Tooltip>}</button>)}</nav>
+      onClick={() => {
+        if (section === item.key) return;
+        setSection(item.key);
+        const body = contentRef.current?.closest('.workspace-body');
+        if (body) body.scrollTop = 0;
+      }}>{item.label}{item.key === 'app' && !!latestVersionData && latestVersionData.version !== currentVersion && <Tooltip title="有新版本"><span className="settings-update-dot" role="img" aria-label="有新版本" /></Tooltip>}</button>)}</nav>
     <div className="panel-bottom">设置修改后自动保存</div>
   </>}>
-    {!ready ? (loadingConfig ? <FetchState label="正在读取设置…" /> : <EmptyState icon={<EditOutlined />} action={<ActionButton onClick={refreshConfig}>重试读取设置</ActionButton>}>读取设置失败：{loadError}</EmptyState>) : <div className="settings-content settings-grouped">
+    {!ready ? (loadingConfig ? <FetchState label="正在读取设置…" /> : <EmptyState variant="error" detail={loadError} action={<button type="button" className="text-button" onClick={refreshConfig}>重试读取设置</button>}>读取设置失败</EmptyState>) : <div ref={contentRef} className="settings-content settings-grouped">
       {loadError && <SettingGroup title="读取设置失败" description="正在使用已有设置或默认设置，原配置文件未被修改。">
         <SettingField label="重新读取设置" description={loadError} selectableDescription>{descriptionId => <><ActionButton disabled={loadingConfig} onClick={refreshConfig} aria-describedby={descriptionId}>{loadingConfig ? '正在读取' : '重试'}</ActionButton></>}</SettingField>
       </SettingGroup>}
       <div hidden={section !== 'downloads'}>
         <SettingGroup title="下载">
-          <SettingField label="保存位置" description={config.save_path} selectableDescription>{descriptionId => <><IconAction disabled={savingSettings} label="修改下载/同步位置" onClick={updatePath} aria-describedby={descriptionId}><EditOutlined /></IconAction></>}</SettingField>
-          <SettingField label="课程文件夹命名" htmlFor={courseFolderFormatId} description="修改后仅影响后续下载，不会移动或删除已有文件。">
+          <SettingField label="保存位置" description={config.save_path} selectableDescription>{descriptionId => (
+            <div style={{ display: 'flex', gap: 4 }}>
+              <IconAction disabled={!config.save_path} label="打开下载文件夹" onClick={openSavePath} aria-describedby={descriptionId}><FolderOpenOutlined /></IconAction>
+              <IconAction disabled={savingSettings} label="修改下载/同步位置" onClick={updatePath} aria-describedby={descriptionId}><EditOutlined /></IconAction>
+            </div>
+          )}</SettingField>
+          <SettingField label="课程文件夹命名格式" htmlFor={courseFolderFormatId} description="下载时按所选格式创建课程子文件夹，修改仅对后续下载生效。">
             {descriptionId => <Select
               id={courseFolderFormatId}
               className="settings-extension-control"
@@ -276,11 +298,11 @@ export default function Setting({
         </SettingGroup>
         <SettingGroup title="钉钉机器人">
           <SettingField className="settings-webhook-field" label="机器人 Webhook" htmlFor="ding-webhook" error={dingError} description="用于接收成绩和待办通知。清空后将关闭钉钉通知。">{descriptionId => <>
-            <div className="settings-webhook-input-row"><Input id="ding-webhook" disabled={testingDing || savingSettings} status={dingError ? 'error' : undefined} aria-describedby={[descriptionId, dingError ? 'ding-webhook-error' : undefined].filter(Boolean).join(' ')} aria-label="钉钉机器人 Webhook" placeholder="请输入 Webhook 地址" value={dingUrlInput} onBlur={() => dingSave.save()} onChange={event => { setDingUrlInput(event.target.value); setDingError(''); dingSave.change({ ding_url: event.target.value }); }} />
+            <div className="settings-webhook-input-row"><Input id="ding-webhook" disabled={testingDing} status={dingError ? 'error' : undefined} aria-describedby={[descriptionId, dingError ? 'ding-webhook-error' : undefined].filter(Boolean).join(' ')} aria-label="钉钉机器人 Webhook" placeholder="请输入 Webhook 地址" value={dingUrlInput} onBlur={() => dingSave.save()} onChange={event => { setDingUrlInput(event.target.value); setDingError(''); dingSave.change({ ding_url: event.target.value }); }} />
             </div>
           </>}</SettingField>
           <SettingField className="settings-webhook-field" label="加签密钥 Secret" htmlFor="ding-secret" description="如果机器人的安全设置启用了加签，请填写对应密钥。">{descriptionId => <>
-            <Input.Password id="ding-secret" aria-label="钉钉加签密钥 Secret" autoComplete="off" disabled={testingDing || savingSettings} value={dingSecretInput} placeholder="请输入加签密钥" onChange={event => { setDingSecretInput(event.target.value); secretSave.change({ ding_secret: event.target.value }); }} onBlur={() => secretSave.save()} aria-describedby={descriptionId} />
+            <Input.Password id="ding-secret" aria-label="钉钉加签密钥 Secret" autoComplete="off" disabled={testingDing} value={dingSecretInput} placeholder="请输入加签密钥" onChange={event => { setDingSecretInput(event.target.value); secretSave.change({ ding_secret: event.target.value }); }} onBlur={() => secretSave.save()} aria-describedby={descriptionId} />
           </>}</SettingField>
         </SettingGroup></div>
       <div hidden={section !== 'app'}>

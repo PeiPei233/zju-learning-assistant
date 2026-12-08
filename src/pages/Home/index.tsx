@@ -2,13 +2,13 @@ import UpdateIndicator, { type UpdateIndicatorState } from '../../components/Upd
 import { useScores } from '../../hooks/useScores';
 import { useTodos } from '../../hooks/useTodos';
 import Todo from '../Todo';
-import { refreshedSelection } from '../../utils';
+import { refreshedSelection, sameSelection } from '../../utils';
 import PreviewMenu from "../../preview/PreviewMenu";
 import { useDesktopApp } from '../../context/NotificationContext';
 import ModuleFrame from '../../components/ModuleFrame';
 import PlatformIcon from '../../components/PlatformIcon';
 import { getPreviewData, isPreview } from '../../previewMode';
-import WindowChrome from '../../components/WindowChrome';
+import WindowChrome, { isMacDesktop } from '../../components/WindowChrome';
 import { PanelContext } from '../../context/PanelContext';
 import { QuestionCircleOutlined } from '@ant-design/icons';
 import React, { useEffect, useState, useRef, useCallback, useId } from 'react'
@@ -21,7 +21,7 @@ import Classroom from '../Classroom'
 import Score from '../Score'
 import Setting from '../Setting'
 import Download from '../Download';
-import { LearningTask } from '../../downloadManager';
+import { LearningTask, resolveCourseFolders } from '../../downloadManager';
 
 import { LearningCourse, Progress, Upload, VersionInfo } from '../../model';
 import dayjs from 'dayjs'
@@ -104,6 +104,8 @@ const getDefaultSelectedUploadKeys = (uploads: Upload[], excludedExtensions: rea
     .map((item) => item.reference_id)
 )
 
+const moduleOrder = ['learning', 'classroom', 'score', 'todo', 'download', 'setting'];
+
 export default function Home({
   setIsLogin,
   currentUsername,
@@ -140,7 +142,7 @@ export default function Home({
   };
   const [current, setCurrent] = useState(() => {
     const page = isPreview ? new URLSearchParams(location.search).get('page') : null;
-    return page && ['learning', 'classroom', 'score', 'todo', 'download', 'setting'].includes(page) ? page : 'learning';
+    return page && moduleOrder.includes(page) ? page : 'learning';
   })
   const [visited, setVisited] = useState([current]);
   const [{ peek, switchingPeek }, setPeekState] = useState<{ peek: string | null; switchingPeek: boolean }>({ peek: null, switchingPeek: false });
@@ -257,6 +259,8 @@ export default function Home({
       document.removeEventListener('keydown', escape);
     };
   }, [peek, dismissPeek, setPeek]);
+  const [classroomRefreshRequest, setClassroomRefreshRequest] = useState(0);
+  const [downloadResetFilterRequest, setDownloadResetFilterRequest] = useState(0);
   const [caldavRequest, setCaldavRequest] = useState(0);
   const navigate = useCallback((page: string) => {
     setVisited(pages => pages.includes(page) ? pages : [...pages, page]);
@@ -265,14 +269,21 @@ export default function Home({
     setPeek(null);
   }, [setPeek]);
   useEffect(() => {
-    if (pageRequested) { navigate('download'); consumePageRequest(); }
+    if (pageRequested) {
+      setDownloadResetFilterRequest(request => request + 1);
+      navigate('download');
+      consumePageRequest();
+    }
   }, [pageRequested, consumePageRequest, navigate]);
 
-  const { score, loadingScore, scoreConfigError, lastSyncScore, totalGp, totalCredit, handleSyncScore } = useScores();
+  const { score, loadingScore, scoreError, scoreStaleHint, scoreConfigError, lastSyncScore, totalGp, totalCredit, handleSyncScore } = useScores();
 
   const [courseList, setCourseList] = useState<LearningCourse[]>(() => getPreviewData()?.courses || [])
   const [selectedCourseKeys, setSelectedCourseKeys] = useState<React.Key[]>(() => getPreviewData()?.courses.map(item => item.id) || [])
   const [loadingUploadList, setLoadingUploadList] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploadsEmpty, setUploadsEmpty] = useState(false)
+  const [uploadsFromAutoDownload, setUploadsFromAutoDownload] = useState(false)
   const [uploadList, setUploadList] = useState<Upload[]>(() => getPreviewData()?.uploads || [])
   const [selectedUploadKeys, setSelectedUploadKeys] = useState<React.Key[]>(() => getPreviewData()?.uploads.slice(0, 3).map(item => item.reference_id) || [])
   const [syncingUpload, setSyncingUpload] = useState(false)
@@ -281,15 +292,12 @@ export default function Home({
   const syncUploadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const uploadRequestInFlight = useRef(false)
   const uploadRun = useRef(0)
+  const uploadFetchGeneration = useRef(0)
   const courseListRef = useRef(courseList)
   courseListRef.current = courseList
   const selectedCourseKeysRef = useRef(selectedCourseKeys)
   const configRef = useRef(config)
   const todos = useTodos();
-
-  useEffect(() => {
-    selectedCourseKeysRef.current = selectedCourseKeys
-  }, [selectedCourseKeys])
 
   useEffect(() => {
     configRef.current = config
@@ -357,6 +365,8 @@ export default function Home({
         className: 'desktop-modal desktop-confirm',
         width: 400,
         centered: true,
+        closable: true,
+        mask: { closable: true },
         icon: null,
         title: '停止后台任务并退出登录？',
         content: `退出后将停止${[syncingUpload && '课件同步', downloadingCount > 0 && `${downloadingCount} 项下载任务`].filter(Boolean).join('、')}。`,
@@ -374,41 +384,64 @@ export default function Home({
     else navigate(key)
   }
 
+  const onCourseSelectionChange = (keys: React.Key[]) => {
+    const previous = selectedCourseKeysRef.current
+    selectedCourseKeysRef.current = keys
+    if (uploadRequestInFlight.current && !sameSelection(previous, keys)) {
+      uploadFetchGeneration.current++
+      uploadRequestInFlight.current = false
+      setLoadingUploadList(false)
+    }
+    setSelectedCourseKeys(keys)
+    setUploadsEmpty(false)
+    if (uploadList.length === 0) setUploadError(null)
+  }
+
+  const isCurrentUploadFetch = (run: number, fetchId: number) =>
+    run === uploadRun.current && fetchId === uploadFetchGeneration.current && configReady.current
+
+  const applyUploadResult = async (uploads: Upload[], syncUpload: boolean, run: number, fetchId: number) => {
+    if (!isCurrentUploadFetch(run, fetchId)) return
+    const selectedKeys = getDefaultSelectedUploadKeys(uploads, configRef.current.excluded_upload_extensions)
+    const autoDownload = syncUpload && configRef.current.auto_download
+    let remaining = uploads
+    if (autoDownload && selectedKeys.length) {
+      const selected = uploads.filter(item => selectedKeys.includes(item.reference_id))
+      const paths = await resolveCourseFolders(selected)
+      if (!isCurrentUploadFetch(run, fetchId)) return
+      selected.forEach((item, index) => downloadManager.addTask(new LearningTask(item, paths[index], true), true))
+      remaining = uploads.filter(item => !selectedKeys.includes(item.reference_id))
+    }
+    setUploadError(null)
+    setUploadsEmpty(remaining.length === 0)
+    setUploadsFromAutoDownload(autoDownload && remaining.length > 0)
+    setUploadList(remaining)
+    setSelectedUploadKeys(previous => refreshedSelection(previous, remaining.map(item => item.reference_id), configRef.current.auto_select_all_courseware, autoDownload ? [] : selectedKeys))
+    if (syncUpload) setLastSyncUpload(dayjs().format('YYYY-MM-DD HH:mm:ss'))
+  }
+
   const updateUploadList = () => {
     if (logoutInFlight.current || !configReady.current || uploadRequestInFlight.current) return
-    const courses = courseList.filter((item) => selectedCourseKeys.includes(item.id))
+    const courses = courseList.filter((item) => selectedCourseKeysRef.current.includes(item.id))
     if (courses.length === 0) {
       notification.error({ title: '请选择课程' })
       return
     }
     const run = uploadRun.current
+    const fetchId = ++uploadFetchGeneration.current
     uploadRequestInFlight.current = true
+    setUploadsEmpty(false)
     setLoadingUploadList(true)
-    invoke<Upload[]>('get_uploads_list', { courses, syncUpload: syncingUpload }).then((res) => {
-      if (run !== uploadRun.current || !configReady.current) return
+    invoke<Upload[]>('get_uploads_list', { courses, syncUpload: syncingUpload }).then(async (res) => {
+      await applyUploadResult(res, syncingUpload, run, fetchId)
+      if (!isCurrentUploadFetch(run, fetchId)) return
       notification.destroy('learning-uploads-error')
-      const selectedKeys = getDefaultSelectedUploadKeys(res, configRef.current.excluded_upload_extensions)
-      if (syncingUpload) {
-        setLastSyncUpload(dayjs().format('YYYY-MM-DD HH:mm:ss'))
-        if (configRef.current.auto_download) {
-          res.filter((item) => selectedKeys.includes(item.reference_id))
-            .forEach((item) => downloadManager.addTask(new LearningTask(item, true), true))
-          const remaining = res.filter(item => !selectedKeys.includes(item.reference_id))
-          setUploadList(remaining)
-          setSelectedUploadKeys(previous => refreshedSelection(previous, remaining.map(item => item.reference_id), configRef.current.auto_select_all_courseware, []))
-        } else {
-          setUploadList(res)
-          setSelectedUploadKeys(previous => refreshedSelection(previous, res.map(item => item.reference_id), configRef.current.auto_select_all_courseware, selectedKeys))
-        }
-      } else {
-        setUploadList(res)
-        setSelectedUploadKeys(previous => refreshedSelection(previous, res.map(item => item.reference_id), configRef.current.auto_select_all_courseware, selectedKeys))
-      }
     }).catch((err) => {
-      if (run !== uploadRun.current || !configReady.current) return
+      if (!isCurrentUploadFetch(run, fetchId)) return
+      setUploadError(String(err))
       notification.error({ key: 'learning-uploads-error', title: '获取课件列表失败', description: String(err) })
     }).finally(() => {
-      if (run !== uploadRun.current) return
+      if (fetchId !== uploadFetchGeneration.current) return
       uploadRequestInFlight.current = false
       setLoadingUploadList(false)
     })
@@ -418,37 +451,28 @@ export default function Home({
     clearTimeout(syncUploadTimer.current)
     const run = ++uploadRun.current
     const scheduleNext = () => {
+      clearTimeout(syncUploadTimer.current)
       syncUploadTimer.current = setTimeout(syncUploadTask, Math.floor(Math.random() * 60000) + 60000)
     }
     const syncUploadTask = () => {
       if (run !== uploadRun.current) return
       // Manual refresh takes priority: skip this tick rather than queueing a request.
       if (!configReady.current || uploadRequestInFlight.current) { scheduleNext(); return }
-      uploadRequestInFlight.current = true
       const courses = courseListRef.current.filter((item) => selectedCourseKeysRef.current.includes(item.id))
+      if (!courses.length) { scheduleNext(); return }
+      const fetchId = ++uploadFetchGeneration.current
+      uploadRequestInFlight.current = true
       setLoadingUploadList(true)
-      invoke<Upload[]>('get_uploads_list', { courses, syncUpload: true }).then((uploads) => {
-        if (run !== uploadRun.current || !configReady.current) return
-        const selectedKeys = getDefaultSelectedUploadKeys(uploads, configRef.current.excluded_upload_extensions)
-        if (configRef.current.auto_download) {
-          uploads.filter((item) => selectedKeys.includes(item.reference_id))
-            .forEach((item) => downloadManager.addTask(new LearningTask(item, true), true))
-          const remaining = uploads.filter(item => !selectedKeys.includes(item.reference_id))
-          setUploadList(remaining)
-          setSelectedUploadKeys(previous => refreshedSelection(previous, remaining.map(item => item.reference_id), configRef.current.auto_select_all_courseware, []))
-        } else {
-          setUploadList(uploads)
-          setSelectedUploadKeys(previous => refreshedSelection(previous, uploads.map(item => item.reference_id), configRef.current.auto_select_all_courseware, selectedKeys))
-        }
-        setLastSyncUpload(dayjs().format('YYYY-MM-DD HH:mm:ss'))
-      }).catch((err) => {
-        if (run !== uploadRun.current || !configReady.current) return
+      invoke<Upload[]>('get_uploads_list', { courses, syncUpload: true }).then(uploads => applyUploadResult(uploads, true, run, fetchId)).catch((err) => {
+        if (!isCurrentUploadFetch(run, fetchId)) return
+        setUploadError(String(err))
         notification.error({ title: '同步课件失败', description: String(err) })
       }).finally(() => {
-        if (run !== uploadRun.current) return
-        uploadRequestInFlight.current = false
-        scheduleNext()
-        setLoadingUploadList(false)
+        if (fetchId === uploadFetchGeneration.current) {
+          uploadRequestInFlight.current = false
+          setLoadingUploadList(false)
+        }
+        if (run === uploadRun.current) scheduleNext()
       })
     }
     syncUploadTask()
@@ -456,6 +480,7 @@ export default function Home({
 
   const stopSyncUpload = () => {
     uploadRun.current++
+    uploadFetchGeneration.current++
     clearTimeout(syncUploadTimer.current)
     syncUploadTimer.current = undefined
     uploadRequestInFlight.current = false
@@ -464,10 +489,64 @@ export default function Home({
 
   const handleSwitchSyncUpload = (checked: boolean) => {
     if (logoutInFlight.current || (checked && !configReady.current)) return
+    if (checked && !courseList.some(item => selectedCourseKeys.includes(item.id))) return
     setSyncingUpload(checked)
     if (checked) startSyncUpload()
     else stopSyncUpload()
   }
+
+  const shortcutHandlerRef = useRef<(event: KeyboardEvent) => void>();
+  React.useLayoutEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const primaryModifier = isMacDesktop ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (!primaryModifier || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
+      const modalOpen = Array.from(document.querySelectorAll('.ant-modal-wrap')).some(
+        wrap => wrap.getClientRects().length > 0 && getComputedStyle(wrap).visibility !== 'hidden',
+      );
+      if (modalOpen) return;
+
+      const key = event.key.toLowerCase();
+      if (event.code === 'Backslash' || key === '\\') {
+        event.preventDefault();
+        togglePanel();
+      } else if (/^[1-6]$/.test(key)) {
+        event.preventDefault();
+        navigate(moduleOrder[Number(key) - 1]);
+      } else if (key === 'f') {
+        const page = document.querySelector('.module-page:not([hidden]):not(.module-peeking)');
+        const searchSelector = '.resource-search input:not(:disabled)';
+        const input = page?.querySelector<HTMLInputElement>(`.workspace-main ${searchSelector}`)
+          ?? page?.querySelector<HTMLInputElement>(`.context-panel ${searchSelector}`);
+        if (input) {
+          event.preventDefault();
+          input.focus();
+          input.select();
+        }
+      } else if (key === 'r') {
+        event.preventDefault();
+        switch (current) {
+          case 'learning':
+            if (configReady.current && !loadingUploadList && courseListRef.current.some(item => selectedCourseKeysRef.current.includes(item.id))) updateUploadList();
+            break;
+          case 'classroom':
+            setClassroomRefreshRequest(value => value + 1);
+            break;
+          case 'score':
+            if (!loadingScore) handleSyncScore();
+            break;
+          case 'todo':
+            if (!todos.loading && !todos.exporting) void todos.refresh(true);
+            break;
+        }
+      }
+    };
+    shortcutHandlerRef.current = handleKeyDown;
+  });
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => shortcutHandlerRef.current?.(event);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   return (
     <PanelContext.Provider value={{ collapsed: panelCollapsed, toggle: togglePanel, width: panelWidth, setWidth: resizePanel, peek, switchingPeek, keepPeek, dismissPeek, activateModule: setCurrent }}>
@@ -511,6 +590,9 @@ export default function Home({
             syncing={syncingUpload}
             lastSync={lastSyncUpload}
             loadingUploadList={loadingUploadList}
+            uploadError={uploadError}
+            uploadsEmpty={uploadsEmpty}
+            uploadsFromAutoDownload={uploadsFromAutoDownload}
             uploadList={uploadList}
             setUploadList={setUploadList}
             handleSwitchSync={handleSwitchSyncUpload}
@@ -518,23 +600,25 @@ export default function Home({
             selectedUploadKeys={selectedUploadKeys}
             setSelectedUploadKeys={setSelectedUploadKeys}
             selectedCourseKeys={selectedCourseKeys}
-            setSelectedCourseKeys={setSelectedCourseKeys}
+            setSelectedCourseKeys={onCourseSelectionChange}
             courseList={courseList}
             setCourseList={setCourseList}
           /></ModuleFrame>}
-          {visited.includes('classroom') && <ModuleFrame name="classroom" current={current}><Classroom /></ModuleFrame>}
+          {visited.includes('classroom') && <ModuleFrame name="classroom" current={current}><Classroom refreshRequest={classroomRefreshRequest} /></ModuleFrame>}
           {visited.includes('score') && <ModuleFrame name="score" current={current}><Score
             lastSync={lastSyncScore}
             totalGp={totalGp}
             totalCredit={totalCredit}
             loading={loadingScore}
+            error={scoreError}
+            staleHint={scoreStaleHint}
             configError={scoreConfigError}
             score={score}
             handleSync={handleSyncScore}
           /></ModuleFrame>}
           {visited.includes('todo') && <ModuleFrame name="todo" current={current}><Todo {...todos} onOpenCalDav={() => { setCaldavRequest(value => value + 1); navigate('setting'); }} /></ModuleFrame>}
           {visited.includes('download') && <ModuleFrame name="download" current={current}>
-            <Download taskList={downloadTasks} downloadManager={downloadManager} />
+            <Download resetFilterRequest={downloadResetFilterRequest} taskList={downloadTasks} downloadManager={downloadManager} />
           </ModuleFrame>}
           {visited.includes('setting') && <ModuleFrame name="setting" current={current}>
             <Setting onOpen={() => navigate('setting')} active={current === 'setting'} caldavRequest={caldavRequest} currentUsername={currentUsername} currentVersion={currentVersion} latestVersionData={latestVersionData} setOpenVersionModal={setOpenVersionModal} />

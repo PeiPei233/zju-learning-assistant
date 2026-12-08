@@ -1,5 +1,5 @@
-:root { --notice-bg: #ffffff; --notice-shadow: 0 8px 32px #20201812, 0 2px 6px #20201808; --notice-success: #64846b; --notice-error: #b66c60; --notice-warning: #a18554; }
-:root[data-theme="dark"] { --notice-bg: #272725; --notice-shadow: 0 10px 32px #0005, 0 2px 6px #0002; --notice-success: #99b29c; --notice-error: #d69a8d; --notice-warning: #c1ab7c; }
+:root { --notice-bg: #ffffff; --notice-hover: #f5f5f1; --notice-shadow: 0 8px 32px #20201812, 0 2px 6px #20201808; --notice-success: #64846b; --notice-error: #b66c60; --notice-warning: #a18554; }
+:root[data-theme="dark"] { --notice-bg: #272725; --notice-hover: #343431; --notice-shadow: 0 10px 32px #0005, 0 2px 6px #0002; --notice-success: #99b29c; --notice-error: #d69a8d; --notice-warning: #c1ab7c; }
 .ant-notification .ant-notification-notice.desktop-notice { width: 348px; max-width: calc(100vw - 32px); padding: 15px 12px 13px 15px; border: 1px solid var(--line); border-radius: 11px; background: var(--notice-bg); box-shadow: var(--notice-shadow); color: var(--text); }
 .ant-notification .ant-notification-notice.desktop-notice .ant-notification-notice-wrapper { align-items: flex-start; gap: 11px; }
 .ant-notification .ant-notification-notice.desktop-notice .ant-notification-notice-section { gap: 4px; min-width: 0; flex: 1; }
@@ -11,9 +11,9 @@
 .ant-notification .desktop-notice-error .ant-notification-notice-icon { color: var(--notice-error); }
 .ant-notification .desktop-notice-warning .ant-notification-notice-icon { color: var(--notice-warning); }
 .ant-notification .desktop-notice .ant-notification-notice-close { top: 13px; inset-inline-end: 12px; width: 24px; height: 24px; font-size: 12px; border-radius: 6px; color: var(--muted); }
-.ant-notification .desktop-notice .ant-notification-notice-close:hover { background: var(--hover); color: var(--text); }
+.ant-notification .desktop-notice .ant-notification-notice-close:hover { background: var(--notice-hover); color: var(--text); }
 .ant-notification .desktop-notice .ant-notification-notice-actions { float: none; display: flex; align-items: center; gap: 6px; margin: 9px 0 -3px 23px; }
 .ant-notification .desktop-notice .ant-notification-notice-actions :is(.action-button, .ant-btn) { height: 28px; padding: 0 6px; border: 0; background: transparent; box-shadow: none; font-size: var(--font-size-sm); font-weight: 500; color: var(--text); }
-.ant-notification .desktop-notice .ant-notification-notice-actions :is(.action-button, .ant-btn):hover { background: var(--hover); }
+.ant-notification .desktop-notice .ant-notification-notice-actions :is(.action-button, .ant-btn):hover { background: var(--notice-hover); }
 .desktop-notice-count { margin-left: 6px; font-size: var(--font-size-sm); font-weight: 400; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .ant-notification *, .ant-notification *::before { animation-duration: 1ms !important; transition-duration: 0ms !important; } }

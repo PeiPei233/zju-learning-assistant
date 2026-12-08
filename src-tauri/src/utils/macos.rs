@@ -18,6 +18,23 @@ struct ResultState {
     message: String,
 }
 
+fn event_matches(event: &EKEvent, title: &str, location: &str, url: &str) -> bool {
+    unsafe {
+        if !event.title().isEqualToString(&NSString::from_str(title)) {
+            return false;
+        }
+        let event_location = event.location();
+        let matches_location = (location.is_empty() && event_location.is_none())
+            || event_location
+                .is_some_and(|value| value.isEqualToString(&NSString::from_str(location)));
+        matches_location
+            && event
+                .URL()
+                .and_then(|u| u.absoluteString())
+                .is_some_and(|value| value.isEqualToString(&NSString::from_str(url)))
+    }
+}
+
 pub fn add_event(
     title: &str,
     location: &str,
@@ -108,18 +125,7 @@ pub fn add_event(
                     );
                     let events = event_store.eventsMatchingPredicate(&predicate);
                     for event in events {
-                        if event.title().isEqualToString(&NSString::from_str(&title))
-                            && event
-                                .location()
-                                .unwrap()
-                                .isEqualToString(&NSString::from_str(&location))
-                            && event
-                                .URL()
-                                .unwrap()
-                                .absoluteString()
-                                .unwrap()
-                                .isEqualToString(&NSString::from_str(&url))
-                        {
+                        if event_matches(&event, title, location, url) {
                             if event.startDate().isEqualToDate(
                                 &NSDate::dateWithTimeIntervalSince1970(
                                     start_date.timestamp_millis() as f64 / 1000.,

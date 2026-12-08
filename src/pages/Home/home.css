@@ -35,9 +35,18 @@
   font-size: inherit;
 }
 
-.rail-button:hover,
+.rail-button:hover {
+  background: var(--rail-hover);
+  color: var(--text);
+}
+
 .rail-button.active {
-  background: var(--selected);
+  background: var(--rail-selected);
+  color: var(--text);
+}
+
+.rail-button.active:hover {
+  background: var(--rail-selected-hover);
   color: var(--text);
 }
 

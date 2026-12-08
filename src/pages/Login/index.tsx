@@ -5,6 +5,7 @@ import AppIcon from '../../components/AppIcon';
 import WindowChrome from '../../components/WindowChrome';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { Form, Input, Switch } from 'antd';
+import { useDelayedBusy } from '../../hooks/useDelayedBusy';
 import ActionButton from '../../components/ActionButton';
 import ActionTooltip from '../../components/ActionTooltip';
 import { shell, invoke, listen, exit } from '../../bridge';
@@ -111,7 +112,8 @@ export default function Login({
       .finally(() => { loginInFlight.current = false; setLoading(false); });
   };
 
-  const busy = loading || autoLogin || readingCredentials;
+  const showReadingCredentials = useDelayedBusy(readingCredentials);
+  const busy = loading || autoLogin || showReadingCredentials;
   const loginUpdateText = !updateIndicator ? '' : ({
     available: '更新',
     downloading: updateIndicator.percent === undefined ? '下载中' : `${updateIndicator.percent}%`,
@@ -141,7 +143,7 @@ export default function Login({
               <Form.Item name="remember" valuePropName="checked" noStyle><Switch aria-label="下次自动登录" /></Form.Item>
             </div>
             <ActionButton className="login-submit" variant="primary" type="submit" disabled={busy} aria-busy={busy}>
-              {busy && <LoadingOutlined spin />}{autoLogin ? '正在自动登录' : loading ? '正在登录' : '登录'}
+              {busy && <LoadingOutlined spin />}{autoLogin ? '正在自动登录' : loading ? '正在登录' : showReadingCredentials ? '正在读取…' : '登录'}
             </ActionButton>
           </Form>
           <span className="login-live-status" role="status" aria-atomic="true">{autoLogin ? '正在自动登录' : loading ? '正在登录' : readingCredentials ? '正在读取自动登录信息' : ''}</span>

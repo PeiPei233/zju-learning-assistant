@@ -90,6 +90,13 @@ impl Default for Config {
     }
 }
 
+#[derive(Deserialize)]
+pub struct CourseInfo {
+    pub course_name: String,
+    pub teacher_name: String,
+    pub term_name: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Upload {
     pub course_id: i64,
@@ -97,7 +104,8 @@ pub struct Upload {
     pub reference_id: i64,
     pub file_name: String,
     pub course_name: String,
-    pub path: String, // actual save path is path + file_name
+    pub teacher_name: String,
+    pub term_name: String,
     pub size: u64,
     pub activity_id: Option<i64>,
     pub allow_private_wps_office_view: bool,
@@ -129,8 +137,7 @@ pub struct Subject {
     pub course_name: String,
     pub sub_name: String,
     pub lecturer_name: String,
-    // Resolved course directory. Lesson files live in the sanitized sub_name subdirectory.
-    pub path: String,
+    pub term_name: String,
     pub ppt_image_urls: Vec<String>,
 }
 

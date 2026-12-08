@@ -1,13 +1,14 @@
 import PanelHeading from '../../components/PanelHeading';
 import { useConfig } from '../../context/ConfigContext';
 import type { ScoreItem } from '../../model';
-import { calculateAverageGrade, calculateScoreTotals, scoreDisplayCredits } from '../../utils';
+import { calculateAverageGradeOrNull, calculateScoreTotals, scoreDisplayCredits } from '../../utils';
 import EmptyState from '../../components/EmptyState';
 import FetchState from '../../components/FetchState';
 import ActionButton from '../../components/ActionButton';
+import OverflowText from '../../components/OverflowText';
 import Workspace from '../../components/Workspace';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { BarChartOutlined, CloseOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { BarChartOutlined, CloseOutlined, ExclamationCircleOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { Input } from 'antd';
 import ActionTooltip from '../../components/ActionTooltip';
 import type { InputRef } from 'antd';
@@ -82,6 +83,8 @@ const columns: (ColumnType<ScoreItem> & { searchable?: boolean })[] = [
 
 interface ScoreProps {
   configError?: string | null;
+  error?: string | null;
+  staleHint?: string | null;
   lastSync: string | null;
   totalGp: number;
   totalCredit: number;
@@ -92,6 +95,8 @@ interface ScoreProps {
 
 export default function Score({
   configError,
+  error,
+  staleHint,
   lastSync,
   totalGp,
   totalCredit,
@@ -114,10 +119,10 @@ export default function Score({
   const selectedCount = selectedKeys.length;
   const { gp: selectedTotalGp, credit: selectedTotalCredit } = useMemo(() => calculateScoreTotals(selectedRows), [selectedRows]);
 
-  const averageGrade = useMemo(() => calculateAverageGrade(score), [score]);
-  const selectedAverageGrade = useMemo(() => calculateAverageGrade(selectedRows), [selectedRows]);
+  const averageGrade = useMemo(() => calculateAverageGradeOrNull(score), [score]);
+  const selectedAverageGrade = useMemo(() => calculateAverageGradeOrNull(selectedRows), [selectedRows]);
   const metrics = [
-    { label: '平均绩点', overall: totalCredit ? totalGp / totalCredit : 0, selected: selectedTotalCredit ? selectedTotalGp / selectedTotalCredit : 0 },
+    { label: '平均绩点', overall: totalCredit > 0 ? totalGp / totalCredit : null, selected: selectedTotalCredit > 0 ? selectedTotalGp / selectedTotalCredit : null },
     { label: '平均成绩', overall: averageGrade, selected: selectedAverageGrade },
     { label: '总学分', overall: scoreDisplayCredits(score), selected: scoreDisplayCredits(selectedRows) },
   ];
@@ -133,12 +138,14 @@ export default function Score({
   const emptyContent = loading
     ? <FetchState label="正在获取成绩…" />
     : configError
-      ? <EmptyState icon={<BarChartOutlined />} action={<button type="button" className="text-button" onClick={handleSync}>重试读取设置</button>}>读取设置失败：{configError}</EmptyState>
-      : <EmptyState
-        icon={score.length ? <SearchOutlined aria-hidden="true" /> : <BarChartOutlined aria-hidden="true" />}
-        action={searching && <button type="button" className="text-button" onClick={clearSearch}>清除筛选</button>}>
-        {score.length ? '没有匹配的结果' : '暂无成绩，可点击“立即刷新”重新获取'}
-      </EmptyState>;
+      ? <EmptyState variant="error" detail={configError} action={<button type="button" className="text-button" onClick={handleSync}>重试读取设置</button>}>读取设置失败</EmptyState>
+      : !score.length && error
+        ? <EmptyState variant="error" detail={error} action={<button type="button" className="text-button" onClick={handleSync}>重试</button>}>获取成绩失败</EmptyState>
+        : <EmptyState
+          icon={score.length ? <SearchOutlined aria-hidden="true" /> : <BarChartOutlined aria-hidden="true" />}
+          action={searching && <button type="button" className="text-button" onClick={clearSearch}>清除筛选</button>}>
+          {score.length ? '没有匹配的结果' : '暂无成绩，可点击“立即刷新”重新获取'}
+        </EmptyState>;
 
   return <Workspace headerless title="成绩" panel={<>
     <PanelHeading><h2>成绩查询</h2></PanelHeading>
@@ -151,9 +158,9 @@ export default function Score({
           {metrics.map(({ label, overall, selected }) => <div className="score-metric" key={label}>
             <dt>
               <span>{label}</span>
-              <span className={`score-metric-comparison${selectedCount > 0 ? ' is-visible' : ''}`} aria-hidden={selectedCount === 0}>全部 {overall.toFixed(2)}</span>
+              <span className={`score-metric-comparison${selectedCount > 0 ? ' is-visible' : ''}`} aria-hidden={selectedCount === 0}>全部 {overall?.toFixed(2) ?? '—'}</span>
             </dt>
-            <dd><strong>{(selectedCount ? selected : overall).toFixed(2)}</strong></dd>
+            <dd><strong>{(selectedCount ? selected : overall)?.toFixed(2) ?? '—'}</strong></dd>
           </div>)}
         </dl>
       </div>
@@ -168,22 +175,24 @@ export default function Score({
       <div className="resource-toolbar">
         <div className="resource-heading"><h2>成绩列表</h2><span>{searching ? `${resultCount} / ${score.length}` : score.length}</span></div>
         <Input ref={searchInput} className="resource-search" aria-label="搜索课程或课号" placeholder="搜索课程或课号…"
-          prefix={<SearchOutlined aria-hidden="true" />} disabled={loading} value={query} onChange={event => setQuery(event.target.value)}
+          prefix={<SearchOutlined aria-hidden="true" />} value={query} onChange={event => setQuery(event.target.value)}
           onKeyDown={event => {
-            if (event.key !== 'Escape' || !query || loading) return;
+            if (event.key !== 'Escape' || !query) return;
             event.preventDefault();
             event.stopPropagation();
             setQuery('');
           }}
           suffix={query ? <ActionTooltip title="清除搜索">
-            <button type="button" className="icon-button" aria-label="清除搜索" disabled={loading} onClick={clearSearch}><CloseOutlined aria-hidden="true" /></button>
+            <button type="button" className="icon-button" aria-label="清除搜索" onClick={clearSearch}><CloseOutlined aria-hidden="true" /></button>
           </ActionTooltip> : null} />
         <div className="resource-toolbar-actions"><ActionButton variant="secondary" aria-busy={loading} disabled={loading} onClick={handleSync}><ReloadOutlined spin={loading} />{loading ? '正在刷新' : '立即刷新'}</ActionButton></div>
       </div>
       <div className="score-table-region" aria-busy={loading}>
         <SearchTable<ScoreItem> searchQuery={query} onResultsChange={setResultCount} fixedBody interactionDisabled={loading}
           rowSelection={{ selectedRowKeys: selectedKeys, onChange: keys => setSelectedCourseIds(keys) }} columns={columns} dataSource={score} rowKey="course_id"
-          selectionStatus={loading && score.length ? <FetchState inline label="正在更新…" /> : undefined}
+          selectionStatus={staleHint && score.length > 0
+            ? <span className="inline-status-warning" role="status"><ExclamationCircleOutlined aria-hidden="true" /><OverflowText text={staleHint} /></span>
+            : loading && score.length ? <FetchState inline label="正在更新…" /> : undefined}
           pagination={false} tableLayout="fixed" size="middle" locale={{ emptyText: null }} emptyContent={emptyContent} />
       </div>
     </div>

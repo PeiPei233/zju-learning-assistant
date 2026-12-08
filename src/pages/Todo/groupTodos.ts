@@ -11,7 +11,7 @@ export function groupTodos(items: TodoItem[], now = dayjs()) {
   const today = now.startOf('day');
   for (const item of [...items].sort((a, b) => (todoDeadline(a)?.valueOf() ?? Infinity) - (todoDeadline(b)?.valueOf() ?? Infinity))) {
     const date = todoDeadline(item);
-    const group = !date ? 4 : date.isBefore(today) ? 0 : date.isBefore(today.add(1, 'day')) ? 1 : date.isBefore(today.add(8, 'day')) ? 2 : 3;
+    const group = !date ? 4 : date.isBefore(now) ? 0 : date.isBefore(today.add(1, 'day')) ? 1 : date.isBefore(today.add(8, 'day')) ? 2 : 3;
     groups[group].items.push(item);
   }
   return groups.filter(group => group.items.length);
