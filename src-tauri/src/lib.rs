@@ -237,11 +237,23 @@ pub fn run() {
             }
             app.manage(config_store);
             app.manage(utils::app_update::AppUpdateState::default());
+            let initial_config = config.clone();
             let config_state = Arc::new(Mutex::new(config));
 
             let download_states: DashMap<String, tokio_util::sync::CancellationToken> =
                 DashMap::new();
 
+            {
+                let assist = zju_assist.clone();
+                let loaded = initial_config;
+                tauri::async_runtime::spawn(async move {
+                    assist.lock().await.apply_network_config(
+                        &loaded.network_mode,
+                        loaded.webvpn_auto_connect,
+                        loaded.webvpn_auto_reconnect,
+                    );
+                });
+            }
             app.manage(zju_assist);
             app.manage(config_state);
             app.manage(download_states);
@@ -409,6 +421,13 @@ pub fn run() {
             controller::get_runtime_config,
             controller::set_config,
             controller::test_llm_connection,
+            controller::detect_network,
+            controller::get_network_status,
+            controller::connect_webvpn,
+            controller::connect_webvpn_saved,
+            controller::submit_webvpn_second_step,
+            controller::disconnect_webvpn,
+            controller::set_network_route_override,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

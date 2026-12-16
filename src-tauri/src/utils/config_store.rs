@@ -100,6 +100,9 @@ fn validate(config: &Config) -> Result<(), String> {
     if !["system", "light", "dark"].contains(&config.theme.as_str()) {
         return Err("无效的外观模式".into());
     }
+    if !["auto", "direct", "webvpn"].contains(&config.network_mode.as_str()) {
+        return Err("无效的网络模式".into());
+    }
     if ![
         "course",
         "course_teacher",

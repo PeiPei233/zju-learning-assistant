@@ -2,7 +2,7 @@ use super::ZjuAssist;
 use crate::utils::rsa_no_padding;
 use anyhow::{anyhow, Result};
 use regex::Regex;
-use reqwest::cookie::{CookieStore, Jar};
+use reqwest::cookie::Jar;
 use serde_json::Value;
 use std::{
     sync::{
@@ -41,6 +41,12 @@ impl ZjuAssist {
     pub async fn login(&mut self, username: &str, password: &str) -> Result<()> {
         if self.is_login() && self.username == username {
             return Ok(());
+        }
+        if self.active_route() == crate::zju_assist::NetworkRoute::WebVpn {
+            self.webvpn
+                .ensure_connected(self.allow_saved_webvpn())
+                .await
+                .map_err(|error| anyhow!("{error}"))?;
         }
         self.logout();
         // Race only the login page, with independent CAS cookies for each route.
@@ -84,16 +90,12 @@ impl ZjuAssist {
         if !text.contains("统一身份认证平台") {
             // Reuse the existing SSO session; the service still validates its ticket.
             let has_sso_cookie = self
-                .jar
-                .cookies(&"https://zjuam.zju.edu.cn/cas/login".parse()?)
-                .and_then(|cookies| {
-                    cookies.to_str().ok().map(|value| {
-                        value
-                            .split(';')
-                            .any(|cookie| cookie.trim().starts_with("iPlanetDirectoryPro="))
-                    })
-                })
-                .unwrap_or(false);
+                .cookie_header(&"https://zjuam.zju.edu.cn/cas/login".parse()?)
+                .is_some_and(|value| {
+                    value
+                        .split(';')
+                        .any(|cookie| cookie.trim().starts_with("iPlanetDirectoryPro="))
+                });
             if self.is_login() && has_sso_cookie {
                 return Ok(None);
             }
@@ -211,6 +213,7 @@ impl ZjuAssist {
     }
 
     pub fn logout(&mut self) {
+        self.set_route_override(false);
         self.session.auth.active.store(false, Ordering::Release);
         self.session = Arc::default();
         self.jar = Arc::new(Jar::default());

@@ -23,6 +23,7 @@ import { normalizeFileExtensions } from '../../utils';
 
 import SettingField from './SettingField';
 import CalDavSetting from './CalDavSetting';
+import WebVpnSetting from './WebVpnSetting';
 import type { ReactNode } from 'react';
 
 const courseFolderFormatOptions = [
@@ -336,6 +337,9 @@ export default function Setting({
               />
             )}
           </SettingField>
+        </SettingGroup>
+        <SettingGroup id="webvpn-settings" title="校园网络与 WebVPN" description="在校外时通过 WebVPN 访问校园网服务；WebVPN 使用上网账号，与统一身份认证不是同一套密码。">
+          <WebVpnSetting active={active && section === 'app'} />
         </SettingGroup>
         <SettingGroup title="外观">
           <SettingField label="外观模式"><Segmented aria-label="外观模式" disabled={savingSettings} value={config.theme}

@@ -74,3 +74,36 @@
   opacity: .75;
   cursor: default;
 }
+
+/* Network detection and WebVPN gate */
+.login-network-status { margin: -20px 0 20px; text-align: center; color: var(--muted); font-size: var(--font-size-sm); line-height: 20px; }
+.login-vpn-required { margin: -18px 0 18px; text-align: center; color: var(--muted); font-size: var(--font-size-sm); line-height: 20px; }
+.login-network-inline { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; margin: -20px 0 20px; color: var(--muted); font-size: var(--font-size-sm); line-height: 20px; }
+.login-network-block { margin: 0 0 22px; }
+.login-webvpn-ready { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: var(--font-size-sm); color: var(--text); background: color-mix(in srgb, var(--canvas) 85%, var(--selected)); }
+.login-network-action { height: 24px; padding: 0 6px; font-size: var(--font-size-sm); }
+.login-link-button { margin: 8px 0 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--font-size-sm); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; display: block; text-align: center; width: 100%; }
+.login-link-button:hover { color: var(--text); }
+.login-network-inline .login-link-button { margin: 0; width: auto; }
+
+/* WebVPN panel */
+.webvpn-panel { display: flex; flex-direction: column; gap: 10px; }
+.webvpn-panel-login { padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--canvas) 85%, var(--selected)); }
+.webvpn-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.webvpn-panel-heading h2 { margin: 0 0 4px; font-size: var(--font-size-base); font-weight: 600; line-height: 20px; }
+.webvpn-panel-heading p { margin: 0; color: var(--muted); font-size: var(--font-size-sm); line-height: 20px; }
+.webvpn-panel-inline-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--font-size-sm); font-weight: 500; color: var(--text); }
+.webvpn-note { margin: 0; color: var(--muted); font-size: var(--font-size-sm); line-height: 20px; }
+.webvpn-connected { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: var(--font-size-sm); }
+.webvpn-status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-accent, #22c55e); flex-shrink: 0; }
+.webvpn-panel-form .ant-form-item { margin-bottom: 12px; }
+.webvpn-remember { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 14px; font-size: var(--font-size-sm); color: var(--text); }
+.webvpn-remember label { cursor: pointer; }
+.webvpn-error { margin: 0 0 12px; color: var(--status-error); font-size: var(--font-size-sm); line-height: 20px; overflow-wrap: anywhere; }
+.webvpn-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.webvpn-panel-actions > .action-button { flex: 1 1 auto; }
+.webvpn-settings { display: flex; flex-direction: column; }
+.webvpn-settings-panel { padding: 14px 0 4px; border-top: 1px solid var(--line); }
+.webvpn-settings-panel .webvpn-panel-heading { display: none; }
+.webvpn-setting-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.webvpn-settings-hint { margin: 10px 0 0; color: var(--muted); font-size: var(--font-size-sm); line-height: 1.6; }

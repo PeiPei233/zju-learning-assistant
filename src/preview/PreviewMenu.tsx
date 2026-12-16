@@ -7,7 +7,7 @@ export default function PreviewMenu({ navigation = false }: { navigation?: boole
   if (!isPreview) return null;
   return <Tooltip title="切换预览场景"><Dropdown placement={navigation ? 'topRight' : 'bottomRight'} trigger={['click']} menu={{
     selectable: true,
-    selectedKeys: [`failure-${params.get('failure') || 'none'}`, loginScenario, params.get('evaluation') === 'pending' ? 'pending' : 'normal', params.get('update') === 'none' ? 'update-none' : 'update-available', `theme-${params.get('theme') || 'system'}`, `todos-${params.get('todos') || 'normal'}`, `scores-${params.get('scoreCount') || '6'}`],
+    selectedKeys: [`failure-${params.get('failure') || 'none'}`, loginScenario, params.get('evaluation') === 'pending' ? 'pending' : 'normal', params.get('update') === 'none' ? 'update-none' : 'update-available', `theme-${params.get('theme') || 'system'}`, `network-${params.get('network') || 'campus'}${params.get('webvpn') === 'saved' ? '-saved' : ''}`, `todos-${params.get('todos') || 'normal'}`, `scores-${params.get('scoreCount') || '6'}`],
     style: { maxHeight: 'min(440px, 60dvh)', overflowY: 'auto' },
     items: [
       {
@@ -22,6 +22,8 @@ export default function PreviewMenu({ navigation = false }: { navigation?: boole
           { key: 'failure-timeout', label: '数据请求超时（5 秒）' },
         ]
       },
+      { type: 'divider' },
+      { type: 'group', label: '网络环境', children: [{ key: 'network-campus', label: '校内网络' }, { key: 'network-offcampus', label: '校外网络（手动连接 WebVPN）' }, { key: 'network-offcampus-saved', label: '校外网络（已保存凭据自动连接）' }, { key: 'network-unknown', label: '检测失败' }] },
       { type: 'divider' },
       { type: 'group', label: '登录状态', children: [{ key: 'session-login', label: '登录页' }, { key: 'session-main', label: '已登录' }, { key: 'autoLogin-success', label: '自动登录成功' }, { key: 'autoLogin-error', label: '自动登录失败后填写表单' }] },
       { type: 'divider' },
@@ -44,6 +46,7 @@ export default function PreviewMenu({ navigation = false }: { navigation?: boole
         params.set('failure', key.slice(8));
         if (['failure-courses', 'failure-years', 'failure-semesters'].includes(key)) params.set('page', 'learning');
       }
+      else if (key.startsWith('network-')) { const [, name, saved] = key.match(/^network-([a-z]+)(-saved)?$/) || []; params.set('network', name); if (saved) params.set('webvpn', 'saved'); else params.delete('webvpn'); params.set('page', 'login'); params.delete('autoLogin'); }
       else if (key === 'session-login') { params.set('page', 'login'); params.delete('autoLogin'); }
       else if (key.startsWith('autoLogin-')) { params.set('page', 'login'); params.set('autoLogin', key.slice(10)); params.delete('failure'); }
       else if (key === 'session-main') params.set('page', params.get('evaluation') === 'pending' ? 'score' : 'learning');

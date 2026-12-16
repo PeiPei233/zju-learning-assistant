@@ -1,6 +1,6 @@
 use super::{request::ZjuRequestBuilder, Service, ZjuAssist};
 use anyhow::{anyhow, Result};
-use reqwest::Response;
+use super::ZjuResponse;
 use serde_json::Value;
 use std::{collections::HashMap, fs::File, io::Write, path::Path, time::Duration};
 use tokio::sync::OnceCell;
@@ -219,7 +219,7 @@ impl ZjuAssist {
         Ok(())
     }
 
-    pub async fn get_uploads_response(&self, id: i64, reference_id: i64) -> Result<Response> {
+    pub async fn get_uploads_response(&self, id: i64, reference_id: i64) -> Result<ZjuResponse> {
         self.ensure_service(Service::Courses, false).await?;
         const MAX_RETRIES: usize = 5;
         let mut retries = 0;

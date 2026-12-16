@@ -23,6 +23,9 @@ pub struct Config {
     pub tray: bool,
     pub max_concurrent_tasks: u32,
     pub auto_start: bool,
+    pub network_mode: String,
+    pub webvpn_auto_connect: bool,
+    pub webvpn_auto_reconnect: bool,
 
     pub download_subtitle: bool,
     pub subtitle_language: Vec<String>,
@@ -67,6 +70,9 @@ impl Default for Config {
             tray: true,
             max_concurrent_tasks: 3,
             auto_start: false,
+            network_mode: "auto".to_string(),
+            webvpn_auto_connect: true,
+            webvpn_auto_reconnect: true,
 
             download_subtitle: false,
             subtitle_language: vec!["zh".to_string()],

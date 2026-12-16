@@ -1734,16 +1734,95 @@ pub async fn set_config(
     store: State<'_, crate::utils::config_store::ConfigStore>,
     patch: serde_json::Map<String, Value>,
 ) -> Result<Config, String> {
-    let mut current = config_state.lock().await;
-    store.update(&mut current, patch, |enabled| {
-        let manager = handle.autolaunch();
-        if enabled {
-            manager.enable()
-        } else {
-            manager.disable()
-        }
-        .map_err(|e| e.to_string())
-    })
+    let updated = {
+        let mut current = config_state.lock().await;
+        store.update(&mut current, patch, |enabled| {
+            let manager = handle.autolaunch();
+            if enabled {
+                manager.enable()
+            } else {
+                manager.disable()
+            }
+            .map_err(|e| e.to_string())
+        })?
+    };
+    if let Some(assist) = handle.try_state::<Arc<Mutex<ZjuAssist>>>() {
+        let assist = assist.inner().clone();
+        let assist = assist.lock().await.clone();
+        assist.apply_network_config(
+            &updated.network_mode,
+            updated.webvpn_auto_connect,
+            updated.webvpn_auto_reconnect,
+        );
+    }
+    Ok(updated)
+}
+
+#[tauri::command]
+pub async fn detect_network(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+) -> Result<crate::zju_assist::NetworkStatus, String> {
+    let assist = state.lock().await.clone();
+    Ok(assist.detect_network().await)
+}
+
+#[tauri::command]
+pub async fn get_network_status(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+) -> Result<crate::zju_assist::NetworkStatus, String> {
+    let assist = state.lock().await.clone();
+    Ok(assist.network_status().await)
+}
+
+#[tauri::command]
+pub async fn connect_webvpn(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+    username: String,
+    password: String,
+    remember: bool,
+) -> Result<crate::zju_assist::WebVpnLoginOutcome, String> {
+    info!("connect_webvpn: remember={}", remember);
+    let assist = state.lock().await.clone();
+    assist.webvpn_login(&username, &password, remember).await
+}
+
+#[tauri::command]
+pub async fn connect_webvpn_saved(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+) -> Result<crate::zju_assist::WebVpnLoginOutcome, String> {
+    info!("connect_webvpn_saved");
+    let assist = state.lock().await.clone();
+    assist.webvpn_login_saved().await
+}
+
+#[tauri::command]
+pub async fn submit_webvpn_second_step(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+    code: String,
+    remember: bool,
+) -> Result<crate::zju_assist::WebVpnLoginOutcome, String> {
+    info!("submit_webvpn_second_step");
+    let assist = state.lock().await.clone();
+    assist.webvpn_submit_second_step(&code, remember).await
+}
+
+#[tauri::command]
+pub async fn set_network_route_override(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+    direct: bool,
+) -> Result<(), String> {
+    state.lock().await.set_route_override(direct);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn disconnect_webvpn(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+    forget_credentials: bool,
+) -> Result<(), String> {
+    info!("disconnect_webvpn: forget_credentials={}", forget_credentials);
+    let assist = state.lock().await.clone();
+    assist.webvpn_disconnect(forget_credentials).await
 }
 
 #[tauri::command]

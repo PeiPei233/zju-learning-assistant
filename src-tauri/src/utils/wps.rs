@@ -5,14 +5,14 @@ use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rand::{distributions::Alphanumeric, Rng};
 use reqwest::header::HeaderMap;
-use reqwest::{Method, Response};
+use reqwest::Method;
 use rsa::{pkcs8::DecodePublicKey, PublicKey};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
 use url::Url;
 
-use crate::zju_assist::ZjuAssist;
+use crate::zju_assist::{ZjuAssist, ZjuResponse};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DownloadMode {
@@ -195,7 +195,7 @@ pub async fn download(
     upload_id: i64,
     activity_id: i64,
     mode: DownloadMode,
-) -> Result<Response> {
+) -> Result<ZjuResponse> {
     let mut endpoint = Url::parse(&format!(
         "https://courses.zju.edu.cn/api/uploads/{}/preview/private-wps",
         upload_id
@@ -226,7 +226,7 @@ async fn download_from_preview(
     upload_id: i64,
     preview_url: Url,
     mode: DownloadMode,
-) -> Result<Response> {
+) -> Result<ZjuResponse> {
     validate_preview_url(&preview_url)?;
     let page = client
         .request(Method::GET, preview_url)

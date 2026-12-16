@@ -31,6 +31,11 @@ export function installPreview() {
   let loggedIn = new URLSearchParams(window.location.search).get('page') !== 'login';
   let previewUsername = '3210000000';
   let previewAutoLogin = true;
+  let previewWebVpnUsername: string | null = null;
+  let previewWebVpnSaved: string | null = new URLSearchParams(window.location.search).get('network') === 'offcampus' && new URLSearchParams(window.location.search).get('webvpn') === 'saved' ? '3220100000' : null;
+  let previewWebVpnError: string | null = null;
+  let previewWebVpnPending: string | null = null;
+  let previewWebVpnPhone: string | null = null;
   const previewTodos = makePreviewTodos();
   const nearDeadline = new Date(Date.now() + 10 * 60000).toISOString();
   const downloads = new Map<string, () => void>();
@@ -87,6 +92,43 @@ export function installPreview() {
         if (new URLSearchParams(window.location.search).get('update') === 'install-error') throw new Error('预览：安装失败，请重试。');
         return null;
       case 'get_auto_login_info': return new URLSearchParams(window.location.search).has('autoLogin') ? ['3210000000', 'preview-password'] : null;
+      case 'detect_network':
+      case 'get_network_status': {
+        const network = new URLSearchParams(window.location.search).get('network') ?? 'campus';
+        return {
+          in_campus: network === 'campus' ? true : network === 'offcampus' ? false : null,
+          error: network === 'unknown' ? '网络环境检测返回了无法识别的结果' : null,
+          mode: config.network_mode ?? 'auto',
+          auto_connect: config.webvpn_auto_connect ?? true,
+          auto_reconnect: config.webvpn_auto_reconnect ?? true,
+          webvpn: { connected: network === 'campus' || previewWebVpnUsername !== null, username: network === 'campus' ? '3220100000' : previewWebVpnUsername, saved_username: previewWebVpnSaved, pending_second_step: previewWebVpnPending !== null, phone: previewWebVpnPhone, totp: previewWebVpnPending === 'totp', last_error: previewWebVpnError },
+        };
+      }
+      case 'connect_webvpn': {
+        if (new URLSearchParams(window.location.search).get('webvpn') === 'error') throw new Error('WebVPN 账号或密码错误。请确认填写的是上网账号（VPN 账号）及其密码，而非统一身份认证密码。');
+        if (args.username === 'phone') { previewWebVpnPending = 'phone'; previewWebVpnPhone = '138****5678'; return { status: 'need_phone_code', phone: '138****5678' }; }
+        if (args.username === 'totp') { previewWebVpnPending = 'totp'; return { status: 'need_totp' }; }
+        previewWebVpnUsername = String(args.username || '');
+        previewWebVpnSaved = args.remember ? previewWebVpnUsername : null;
+        previewWebVpnError = null;
+        return { status: 'connected' };
+      }
+      case 'connect_webvpn_saved': {
+        if (new URLSearchParams(window.location.search).get('webvpn') === 'autosaved-error') throw new Error('WebVPN 自动连接失败：账号或密码错误');
+        previewWebVpnUsername = previewWebVpnSaved ?? '3220100000';
+        return { status: 'connected' };
+      }
+      case 'submit_webvpn_second_step': {
+        previewWebVpnUsername = '3220100000';
+        previewWebVpnPending = null;
+        return { status: 'connected' };
+      }
+      case 'disconnect_webvpn': {
+        previewWebVpnUsername = null;
+        previewWebVpnError = null;
+        if (args.forgetCredentials) previewWebVpnSaved = null;
+        return null;
+      }
       case 'check_login': return loggedIn;
       case 'login':
         if (new URLSearchParams(window.location.search).has('autoLogin') && !failed.has('autoLogin')) {

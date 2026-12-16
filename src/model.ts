@@ -52,6 +52,32 @@ export interface CalDavCalendar {
 
 export type CourseFolderFormat = 'course' | 'course_teacher' | 'term_course' | 'term_course_teacher';
 
+export type NetworkMode = 'auto' | 'direct' | 'webvpn';
+
+export interface WebVpnStatus {
+  connected: boolean;
+  username: string | null;
+  saved_username: string | null;
+  pending_second_step: boolean;
+  phone: string | null;
+  totp: boolean;
+  last_error: string | null;
+}
+
+export interface NetworkStatus {
+  in_campus: boolean | null;
+  error: string | null;
+  mode: NetworkMode;
+  auto_connect: boolean;
+  auto_reconnect: boolean;
+  webvpn: WebVpnStatus;
+}
+
+export type WebVpnLoginOutcome =
+  | { status: 'connected' }
+  | { status: 'need_phone_code'; phone: string }
+  | { status: 'need_totp' };
+
 export class Config {
   save_path!: string
   course_folder_format!: CourseFolderFormat;
@@ -73,6 +99,9 @@ export class Config {
   tray!: boolean
   max_concurrent_tasks!: number
   auto_start!: boolean
+  network_mode!: NetworkMode
+  webvpn_auto_connect!: boolean
+  webvpn_auto_reconnect!: boolean
   download_subtitle!: boolean
   subtitle_language!: string[]
   subtitle_format!: string
@@ -93,7 +122,7 @@ export class Config {
   llm_hide_think_tag!: boolean
 
   constructor(config?: Partial<Config>) {
-    Object.assign(this, { theme: 'system', course_folder_format: 'course', ding_secret: '', score_auto_sync: true, todo_auto_sync: true, score_system_notification: true, score_ding_notification: false, todo_system_notification: true, todo_ding_notification: false, todo_reminder_minutes: [60], excluded_upload_extensions: [], auto_open_download_list: false, auto_select_all_courseware: true, caldav_server: '', caldav_username: '', caldav_password: '', caldav_calendar: '', caldav_task_list: '' }, config);
+    Object.assign(this, { theme: 'system', course_folder_format: 'course', ding_secret: '', score_auto_sync: true, todo_auto_sync: true, score_system_notification: true, score_ding_notification: false, todo_system_notification: true, todo_ding_notification: false, todo_reminder_minutes: [60], excluded_upload_extensions: [], auto_open_download_list: false, auto_select_all_courseware: true, caldav_server: '', caldav_username: '', caldav_password: '', caldav_calendar: '', caldav_task_list: '', network_mode: 'auto', webvpn_auto_connect: true, webvpn_auto_reconnect: true }, config);
   }
 
   clone(): Config {

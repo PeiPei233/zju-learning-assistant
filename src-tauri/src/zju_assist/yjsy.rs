@@ -2,7 +2,7 @@ use super::{Service, ZjuAssist};
 use anyhow::{anyhow, Context, Result};
 use log::info;
 use regex::Regex;
-use reqwest::{cookie::CookieStore, header::HeaderMap, Method};
+use reqwest::{header::HeaderMap, Method};
 use serde_json::Value;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -15,12 +15,14 @@ impl ZjuAssist {
         match self.login_yjsy_once().await {
             Ok(token) => Ok(token),
             Err(error) => {
-                let retryable = error.downcast_ref::<reqwest::Error>().is_some_and(|error| {
-                    error.is_timeout()
-                        || error.is_connect()
-                        || error.is_request()
-                        || error.is_body()
-                });
+                let retryable = error
+                    .downcast_ref::<crate::zju_assist::ZjuError>()
+                    .is_some_and(|error| {
+                        error.is_timeout()
+                            || error.is_connect()
+                            || error.is_request()
+                            || error.is_body()
+                    });
                 if !retryable {
                     return Err(anyhow!("{error:#}"));
                 }
@@ -40,16 +42,12 @@ impl ZjuAssist {
     async fn login_yjsy_once(&self) -> Result<String> {
         const SERVICE: &str = "https://yjsy.zju.edu.cn/";
         let has_sso_cookie = self
-            .jar
-            .cookies(&Url::parse("https://zjuam.zju.edu.cn/cas/login")?)
-            .and_then(|cookies| {
-                cookies.to_str().ok().map(|value| {
-                    value
-                        .split(';')
-                        .any(|cookie| cookie.trim().starts_with("iPlanetDirectoryPro="))
-                })
-            })
-            .unwrap_or(false);
+            .cookie_header(&Url::parse("https://zjuam.zju.edu.cn/cas/login")?)
+            .is_some_and(|value| {
+                value
+                    .split(';')
+                    .any(|cookie| cookie.trim().starts_with("iPlanetDirectoryPro="))
+            });
         info!("Graduate CAS: sso_cookie_present={}", has_sso_cookie);
         let response = self
             .request_without_redirects(Method::GET, "https://zjuam.zju.edu.cn/cas/login")

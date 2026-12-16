@@ -1,12 +1,10 @@
-use super::{Service, ZjuAssist};
+use super::{Service, ZjuAssist, ZjuResponse};
 use crate::model::{ClassroomCourse, Subject};
 use anyhow::{anyhow, Result};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use reqwest::{
-    cookie::CookieStore,
     header::{HeaderMap, AUTHORIZATION, USER_AGENT},
-    Response,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -83,11 +81,8 @@ impl ZjuAssist {
         if !self.is_login() {
             return Err(anyhow!("Not login"));
         }
-        if let Some(cookies) = self
-            .jar
-            .cookies(&url::Url::parse("https://classroom.zju.edu.cn")?)
-        {
-            let cookie_str = percent_decode_str(cookies.to_str().unwrap())
+        if let Some(cookies) = self.cookie_header(&url::Url::parse("https://classroom.zju.edu.cn")?) {
+            let cookie_str = percent_decode_str(&cookies)
                 .decode_utf8_lossy()
                 .to_string();
             let re = Regex::new(r#"\{i:\d+;s:\d+:"_token";i:\d+;s:\d+:"(.+?)";\}"#).unwrap();
@@ -358,7 +353,7 @@ impl ZjuAssist {
         }
     }
 
-    pub async fn get_playback_response(&self, course_id: i64, sub_id: i64) -> Result<Response> {
+    pub async fn get_playback_response(&self, course_id: i64, sub_id: i64) -> Result<ZjuResponse> {
         self.ensure_service(Service::Classroom, false).await?;
         let res = self
             .get(format!(

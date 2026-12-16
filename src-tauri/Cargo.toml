@@ -23,6 +23,7 @@ serde_json = "1.0"
 semver = "1"
 tempfile = "3"
 serde = { version = "1.0", features = ["derive"] }
+serde_urlencoded = "0.7"
 tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 reqwest = { version = "0.12.12", features = ["json", "cookies", "stream"] }
 regex = "1"
@@ -42,6 +43,8 @@ md5 = "0.7.0"
 hmac = "0.12"
 sha2 = "0.10"
 aes = "0.8"
+cfb-mode = "0.8"
+bytes = "1"
 cbc = { version = "0.1", features = ["alloc"] }
 base64 = "0.22"
 rsa = { version = "0.10", features = ["pkcs1v15"] }
