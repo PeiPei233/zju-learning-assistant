@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '../../bridge';
 import { useConfig } from '../../context/ConfigContext';
-import { useDesktopApp } from '../../context/NotificationContext';
 import { useDelayedBusy } from '../../hooks/useDelayedBusy';
 import type { NetworkMode, NetworkStatus } from '../../model';
 import ActionButton from '../../components/ActionButton';
-import WebVpnPanel from '../../components/WebVpnPanel';
+import WebVpnDialog from '../../components/WebVpnDialog';
 import SettingField from './SettingField';
 import { LoadingOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Select, Switch } from 'antd';
@@ -13,11 +12,10 @@ import { Select, Switch } from 'antd';
 export default function WebVpnSetting({ active }: { active: boolean }) {
   const { config, ready, isSaving, updateConfigField } = useConfig();
   const savingSettings = useDelayedBusy(isSaving());
-  const { notification } = useDesktopApp();
   const [status, setStatus] = useState<NetworkStatus | null>(null);
   const [loading, setLoading] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const requestId = useRef(0);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -48,20 +46,6 @@ export default function WebVpnSetting({ active }: { active: boolean }) {
     void refresh(false);
   }, [active, ready, refresh]);
 
-  const disconnect = async (forget: boolean) => {
-    if (disconnecting) return;
-    setDisconnecting(true);
-    try {
-      await invoke('disconnect_webvpn', { forgetCredentials: forget });
-      await refresh(false);
-      notification.success({ title: forget ? '已断开 WebVPN 并清除保存的凭据' : '已断开 WebVPN' });
-    } catch (err) {
-      notification.error({ key: 'webvpn-disconnect-error', title: '断开 WebVPN 失败', description: String(err) });
-    } finally {
-      if (mounted.current) setDisconnecting(false);
-    }
-  };
-
   const modeOptions: { value: NetworkMode; label: string }[] = [
     { value: 'auto', label: '自动（推荐）' },
     { value: 'direct', label: '仅直连' },
@@ -86,11 +70,11 @@ export default function WebVpnSetting({ active }: { active: boolean }) {
         {loading ? <LoadingOutlined spin aria-hidden="true" /> : <ReloadOutlined aria-hidden="true" />}重新检测
       </ActionButton>}
     </SettingField>
-    <SettingField label="WebVPN 状态" description={`${webvpnState}${saved ? ` · 已保存凭据（${saved}）` : ''}`}>
-      {() => status?.webvpn.connected ? <div className="webvpn-setting-actions">
-        <ActionButton disabled={disconnecting} onClick={() => void disconnect(false)}>{disconnecting ? '正在断开' : '断开连接'}</ActionButton>
-        {saved && <ActionButton disabled={disconnecting} onClick={() => void disconnect(true)}>断开并清除保存的凭据</ActionButton>}
-      </div> : null}
+    <SettingField label="WebVPN 连接" description={`${webvpnState}${saved ? ` · 已保存凭据（${saved}）` : ''}`}>
+      {descriptionId => <ActionButton variant={status?.webvpn.connected ? 'secondary' : 'primary'} aria-describedby={descriptionId}
+        disabled={loading} onClick={() => { setDialogOpen(true); void refresh(false); }}>
+        {status?.webvpn.connected ? '管理连接' : '登录 WebVPN'}
+      </ActionButton>}
     </SettingField>
     <SettingField label="登录后自动连接 WebVPN" description="校外使用自动模式时，启动后尝试使用已保存的 WebVPN 凭据连接。">
       {descriptionId => <Switch aria-label="登录后自动连接 WebVPN" aria-describedby={descriptionId}
@@ -102,13 +86,17 @@ export default function WebVpnSetting({ active }: { active: boolean }) {
         disabled={savingSettings} checked={config.webvpn_auto_reconnect}
         onChange={value => void updateConfigField('webvpn_auto_reconnect', value)} />}
     </SettingField>
-    <div className="webvpn-settings-panel">
-      {error && <p className="setting-field-error" role="alert">{error}</p>}
-      {status && <WebVpnPanel status={status} variant="settings" onStatusChange={next => { setStatus(next); }} />}
-    </div>
+    {error && <p className="setting-field-error" role="alert">{error}</p>}
     <p className="webvpn-settings-hint">
       WebVPN 使用上网账号（校园网 / VPN 账号）和对应密码，与统一身份认证账号密码不同。登录 WebVPN 后，课程、成绩、待办等请求会自动经 WebVPN 转发。
       同一终端请勿同时运行 RVPN 与 WebVPN，以免访问失败。
     </p>
+    <WebVpnDialog
+      open={dialogOpen}
+      status={status}
+      onClose={() => setDialogOpen(false)}
+      onStatusChange={next => { if (mounted.current) setStatus(next); }}
+      onConnected={() => { setDialogOpen(false); void refresh(false); }}
+    />
   </div>;
 }

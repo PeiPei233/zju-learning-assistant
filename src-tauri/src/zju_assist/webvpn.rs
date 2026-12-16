@@ -127,19 +127,18 @@ pub fn is_campus_host(host: &str) -> bool {
     matches!(host.as_str(), "zju.edu.cn") || host.ends_with(".zju.edu.cn")
 }
 
-/// Hosts that stay direct even in WebVPN mode: the CAS endpoint and the gateway itself
-/// are public, and the network probe endpoint must be reachable outside campus.
+/// Hosts that stay direct even in WebVPN mode. Only the gateway itself must never be
+/// wrapped: on many off-campus networks every other `*.zju.edu.cn` host (including
+/// `zjuam.zju.edu.cn`) is blocked at the network layer while WebVPN remains reachable.
 pub fn is_direct_host(host: &str) -> bool {
-    let host = host.to_ascii_lowercase();
-    matches!(
-        host.as_str(),
-        "zjuam.zju.edu.cn" | "webvpn.zju.edu.cn" | "mirrors.zju.edu.cn"
-    )
+    host.eq_ignore_ascii_case("webvpn.zju.edu.cn")
 }
 
 pub fn should_rewrite(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
-        && url.host_str().is_some_and(|host| is_campus_host(host) && !is_direct_host(host))
+        && url
+            .host_str()
+            .is_some_and(|host| is_campus_host(host) && !is_direct_host(host))
 }
 
 /// Converts a real URL into its WebVPN gateway form.
@@ -161,10 +160,7 @@ pub fn rewrite_url(real: &Url) -> Result<Url> {
         Some(port) => format!("{scheme}-{port}"),
     };
     let encoded = encode_host(&host)?;
-    let mut text = format!(
-        "{WEBVPN_BASE}/{scheme_part}/{encoded}{}",
-        real.path()
-    );
+    let mut text = format!("{WEBVPN_BASE}/{scheme_part}/{encoded}{}", real.path());
     let query = real.query().unwrap_or("");
     if !query.is_empty() {
         text.push('?');
@@ -294,15 +290,13 @@ fn parse_login_page(html: &str) -> Result<LoginPageFields> {
     let captcha_id = capture(r#"name="captcha_id"\s+value="([^"]+)""#)
         .or_else(|| capture(r#"value="([^"]+)"\s+name="captcha_id""#))
         .ok_or_else(|| anyhow!("WebVPN 登录页缺少 captcha_id 字段"))?;
-    let keyiv = regex::Regex::new(
-        r#"encrypt\s*\([^,]+,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)"#,
-    )
-    .ok()
-    .and_then(|re| {
-        re.captures(html)
-            .map(|cap| (cap[1].to_owned(), cap[2].to_owned()))
-    })
-    .ok_or_else(|| anyhow!("WebVPN 登录页未找到密码加密参数"))?;
+    let keyiv = regex::Regex::new(r#"encrypt\s*\([^,]+,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)"#)
+        .ok()
+        .and_then(|re| {
+            re.captures(html)
+                .map(|cap| (cap[1].to_owned(), cap[2].to_owned()))
+        })
+        .ok_or_else(|| anyhow!("WebVPN 登录页未找到密码加密参数"))?;
     Ok(LoginPageFields {
         csrf,
         captcha_id,
@@ -536,7 +530,10 @@ impl WebVpnSession {
         let request = |url: &str| {
             client
                 .post(url)
-                .header(CONTENT_TYPE, "application/x-www-form-urlencoded; charset=UTF-8")
+                .header(
+                    CONTENT_TYPE,
+                    "application/x-www-form-urlencoded; charset=UTF-8",
+                )
                 .header(REFERER, &login_url)
                 .header(ORIGIN, WEBVPN_BASE)
                 .header("X-Requested-With", "XMLHttpRequest")
@@ -553,8 +550,8 @@ impl WebVpnSession {
         let text = response.text().await.unwrap_or_default();
         let payload = json_payload(&text);
         let error_code = payload["error"].as_str().unwrap_or("");
-        let explicit_failure = !error_code.is_empty()
-            || payload["success"].as_bool() == Some(false);
+        let explicit_failure =
+            !error_code.is_empty() || payload["success"].as_bool() == Some(false);
         if error_code.is_empty() && !explicit_failure {
             // Login succeeded (JSON success or a redirected page with cookies set on the fresh jar).
         } else if error_code == "NEED_CONFIRM" {
@@ -566,11 +563,15 @@ impl WebVpnSession {
             let text = response.text().await.unwrap_or_default();
             let payload = json_payload(&text);
             let confirm_error = payload["error"].as_str().unwrap_or("");
-            let confirm_failure = !confirm_error.is_empty()
-                || payload["success"].as_bool() == Some(false);
+            let confirm_failure =
+                !confirm_error.is_empty() || payload["success"].as_bool() == Some(false);
             if confirm_failure {
                 let message = map_login_error(
-                    if confirm_error.is_empty() { "UNKNOWN" } else { confirm_error },
+                    if confirm_error.is_empty() {
+                        "UNKNOWN"
+                    } else {
+                        confirm_error
+                    },
                     &payload,
                 );
                 self.record_failure(&message);
@@ -604,7 +605,10 @@ impl WebVpnSession {
             });
             state.last_error = None;
             drop(state);
-            info!("WebVPN login requires second step kind={}", if totp { "totp" } else { "phone" });
+            info!(
+                "WebVPN login requires second step kind={}",
+                if totp { "totp" } else { "phone" }
+            );
             return Ok(if totp {
                 WebVpnLoginOutcome::NeedTotp
             } else {
@@ -613,7 +617,14 @@ impl WebVpnSession {
                 }
             });
         } else {
-            let message = map_login_error(if error_code.is_empty() { "UNKNOWN" } else { error_code }, &payload);
+            let message = map_login_error(
+                if error_code.is_empty() {
+                    "UNKNOWN"
+                } else {
+                    error_code
+                },
+                &payload,
+            );
             self.record_failure(&message);
             bail!(message);
         }
@@ -651,7 +662,10 @@ impl WebVpnSession {
                 Ok(Err(error)) => log::warn!("Save WebVPN credentials failed: {error}"),
                 Err(error) => log::warn!("Save WebVPN credentials task failed: {error}"),
             }
-        } else if tokio::task::spawn_blocking(clear_credentials).await.is_err() {
+        } else if tokio::task::spawn_blocking(clear_credentials)
+            .await
+            .is_err()
+        {
             log::warn!("Clear WebVPN saved credentials task failed");
         }
         info!("WebVPN login succeeded");
@@ -682,7 +696,8 @@ impl WebVpnSession {
     pub async fn connect_saved(&self) -> Result<WebVpnLoginOutcome> {
         let credentials = self.credential_for_auto().await?;
         let _guard = self.login_lock.lock().await;
-        self.perform_login(&credentials.0, &credentials.1, true, false).await
+        self.perform_login(&credentials.0, &credentials.1, true, false)
+            .await
     }
 
     async fn credential_for_auto(&self) -> Result<(String, String)> {
@@ -705,7 +720,11 @@ impl WebVpnSession {
         }
     }
 
-    pub async fn submit_second_step(&self, code: &str, remember: bool) -> Result<WebVpnLoginOutcome> {
+    pub async fn submit_second_step(
+        &self,
+        code: &str,
+        remember: bool,
+    ) -> Result<WebVpnLoginOutcome> {
         let code = code.trim();
         if code.is_empty() {
             bail!("请输入验证码");
@@ -722,7 +741,10 @@ impl WebVpnSession {
         let form = [("username", pending.username.as_str()), ("code", code)];
         let response = client
             .post(format!("{WEBVPN_BASE}/do-second-login"))
-            .header(CONTENT_TYPE, "application/x-www-form-urlencoded; charset=UTF-8")
+            .header(
+                CONTENT_TYPE,
+                "application/x-www-form-urlencoded; charset=UTF-8",
+            )
             .header(REFERER, format!("{WEBVPN_BASE}/login"))
             .header(ORIGIN, WEBVPN_BASE)
             .header("X-Requested-With", "XMLHttpRequest")
@@ -750,8 +772,13 @@ impl WebVpnSession {
             state.last_error = Some(message.clone());
             bail!(message);
         }
-        self.finish_login(pending.jar, &pending.username, &pending.password, pending.remember || remember)
-            .await
+        self.finish_login(
+            pending.jar,
+            &pending.username,
+            &pending.password,
+            pending.remember || remember,
+        )
+        .await
     }
 
     pub async fn disconnect(&self) {
@@ -796,7 +823,10 @@ impl WebVpnSession {
     pub async fn relogin(&self, stale_ticket: Option<String>, allow_saved: bool) -> Result<()> {
         let _guard = self.login_lock.lock().await;
         let current = self.ticket_value();
-        if current.is_some() && current != stale_ticket && current.as_deref().is_some_and(|value| !value.is_empty()) {
+        if current.is_some()
+            && current != stale_ticket
+            && current.as_deref().is_some_and(|value| !value.is_empty())
+        {
             return Ok(());
         }
         let credentials = match self.credential_for_auto().await {
@@ -832,14 +862,18 @@ mod tests {
     #[test]
     fn decodes_encoded_hosts() {
         let encoded = encode_host("classroom.zju.edu.cn").unwrap();
-        assert_eq!(decode_host(&encoded).as_deref(), Some("classroom.zju.edu.cn"));
+        assert_eq!(
+            decode_host(&encoded).as_deref(),
+            Some("classroom.zju.edu.cn")
+        );
         assert_eq!(decode_host("not-hex"), None);
     }
 
     #[test]
     fn password_encryption_matches_page_algorithm() {
         // 16-char boundary: no padding.
-        let out = encrypt_password("abcdefghijklmnop", "wrdvpnisawesome!", "wrdvpnisawesome!").unwrap();
+        let out =
+            encrypt_password("abcdefghijklmnop", "wrdvpnisawesome!", "wrdvpnisawesome!").unwrap();
         assert_eq!(out.len(), 32 + 32);
         let key = b"wrdvpnisawesome!";
         let bytes = hex_decode(&out[32..]).unwrap();
@@ -865,7 +899,10 @@ mod tests {
         let vpn = rewrite_url(&real).unwrap();
         assert_eq!(vpn.host_str(), Some("webvpn.zju.edu.cn"));
         assert!(vpn.path().starts_with("/https/77726476706e69737468656265737421f3f8548e34357b1e64029ce29d51367b72b0/api/my-courses"));
-        assert_eq!(unwrap_url(&vpn).as_str(), "https://courses.zju.edu.cn/api/my-courses?page=2&x=a%20b");
+        assert_eq!(
+            unwrap_url(&vpn).as_str(),
+            "https://courses.zju.edu.cn/api/my-courses?page=2&x=a%20b"
+        );
     }
 
     #[test]
@@ -873,17 +910,33 @@ mod tests {
         let real = Url::parse("http://example.zju.edu.cn:8080/a/b?q=1").unwrap();
         let vpn = rewrite_url(&real).unwrap();
         assert!(vpn.path().starts_with("/http-8080/"));
-        assert_eq!(unwrap_url(&vpn).as_str(), "http://example.zju.edu.cn:8080/a/b?q=1");
+        assert_eq!(
+            unwrap_url(&vpn).as_str(),
+            "http://example.zju.edu.cn:8080/a/b?q=1"
+        );
     }
 
     #[test]
-    fn direct_hosts_are_not_rewritten() {
-        assert!(!should_rewrite(&Url::parse("https://zjuam.zju.edu.cn/cas/login").unwrap()));
-        assert!(!should_rewrite(&Url::parse("https://webvpn.zju.edu.cn/login").unwrap()));
-        assert!(!should_rewrite(&Url::parse("https://mirrors.zju.edu.cn/api/is_campus_network").unwrap()));
-        assert!(!should_rewrite(&Url::parse("https://example.com/").unwrap()));
-        assert!(should_rewrite(&Url::parse("https://course-wps.zju.edu.cn/x").unwrap()));
-        assert!(should_rewrite(&Url::parse("https://tcmedia.zju.edu.cn/x").unwrap()));
+    fn campus_hosts_are_rewritten_except_gateway() {
+        // CAS is blocked on some off-campus networks unless it travels through WebVPN too.
+        assert!(should_rewrite(
+            &Url::parse("https://zjuam.zju.edu.cn/cas/login").unwrap()
+        ));
+        assert!(should_rewrite(
+            &Url::parse("https://mirrors.zju.edu.cn/api/is_campus_network").unwrap()
+        ));
+        assert!(!should_rewrite(
+            &Url::parse("https://webvpn.zju.edu.cn/login").unwrap()
+        ));
+        assert!(!should_rewrite(
+            &Url::parse("https://example.com/").unwrap()
+        ));
+        assert!(should_rewrite(
+            &Url::parse("https://course-wps.zju.edu.cn/x").unwrap()
+        ));
+        assert!(should_rewrite(
+            &Url::parse("https://tcmedia.zju.edu.cn/x").unwrap()
+        ));
     }
 
     #[test]
@@ -902,9 +955,14 @@ mod tests {
 
     #[test]
     fn maps_common_login_errors() {
-        let msg = map_login_error("INVALID_ACCOUNT", &serde_json::json!({"error": "INVALID_ACCOUNT", "message": "用户名或密码错误"}));
+        let msg = map_login_error(
+            "INVALID_ACCOUNT",
+            &serde_json::json!({"error": "INVALID_ACCOUNT", "message": "用户名或密码错误"}),
+        );
         assert!(msg.contains("上网账号"));
         assert!(msg.contains("用户名或密码错误"));
-        assert!(map_login_error("TOO_MANY_ATTEMPTS", &serde_json::json!({})).contains("尝试次数过多"));
+        assert!(
+            map_login_error("TOO_MANY_ATTEMPTS", &serde_json::json!({})).contains("尝试次数过多")
+        );
     }
 }

@@ -10,10 +10,10 @@ import ActionButton from '../../components/ActionButton';
 import ActionTooltip from '../../components/ActionTooltip';
 import { shell, invoke, listen, exit } from '../../bridge';
 import { isPreview } from '../../previewMode';
-import WebVpnPanel from '../../components/WebVpnPanel';
+import WebVpnDialog from '../../components/WebVpnDialog';
 import type { NetworkStatus } from '../../model';
 
-import { UserOutlined, LockOutlined, LoadingOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { UserOutlined, LockOutlined, LoadingOutlined, QuestionCircleOutlined, GlobalOutlined } from '@ant-design/icons';
 
 interface LoginProps {
   setIsLogin: (isLogin: boolean) => void;
@@ -50,10 +50,12 @@ export default function Login({
   const manualLoginStarted = useRef(false)
   const [network, setNetwork] = useState<NetworkStatus | null>(null)
   const [networkChecking, setNetworkChecking] = useState(true)
-  const [webvpnBusy, setWebvpnBusy] = useState(false)
+  const [autoConnecting, setAutoConnecting] = useState(false)
+  const [webVpnOpen, setWebVpnOpen] = useState(false)
   const [forceDirect, setForceDirect] = useState(false)
-  const [showWebVpnOptional, setShowWebVpnOptional] = useState(false)
   const webvpnAutoAttempted = useRef(false)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, [])
 
   useEffect(() => {
     invoke<boolean>('check_login').then((res) => {
@@ -107,18 +109,30 @@ export default function Login({
   const networkNeedsWebVpn = network !== null && !forceDirect && (
     network.mode === 'webvpn'
     || (network.mode !== 'direct' && network.in_campus === false)
-    || (network.mode !== 'direct' && network.in_campus === null && showWebVpnOptional)
   );
-  const networkUnknown = network !== null && !forceDirect && network.mode === 'auto' && network.in_campus === null;
   const webvpnReady = !networkChecking && (forceDirect || !networkNeedsWebVpn || (network?.webvpn.connected ?? false));
   useEffect(() => {
     if (!network || webvpnReady || webvpnAutoAttempted.current) return;
     if (!network.webvpn.saved_username || network.mode === 'direct' || !network.auto_connect) return;
     webvpnAutoAttempted.current = true;
+    setAutoConnecting(true);
+    const refresh = () => invoke<NetworkStatus>('get_network_status').then(next => { if (mounted.current) setNetwork(next); }).catch(() => undefined);
     invoke<{ status: string }>('connect_webvpn_saved')
-      .then(() => invoke<NetworkStatus>('get_network_status').then(setNetwork))
-      .catch(() => invoke<NetworkStatus>('get_network_status').then(setNetwork).catch(() => undefined));
+      .then(refresh, refresh)
+      .finally(() => { if (mounted.current) setAutoConnecting(false); });
   }, [network, webvpnReady]);
+  // A saved login that needs SMS/TOTP verification opens the dialog for the code.
+  useEffect(() => {
+    if (network?.webvpn.pending_second_step && !autoConnecting) setWebVpnOpen(true);
+  }, [network?.webvpn.pending_second_step, autoConnecting]);
+  const openWebVpn = useCallback(() => {
+    setWebVpnOpen(true);
+    void invoke<NetworkStatus>('get_network_status').then(next => { if (mounted.current) setNetwork(next); }).catch(() => undefined);
+  }, []);
+  const applyDirectRoute = useCallback((direct: boolean) => {
+    setForceDirect(direct);
+    void invoke('set_network_route_override', { direct }).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (!autoLoginUsername || !autoLoginPassword || manualLoginStarted.current || loginInFlight.current || !webvpnReady) return;
@@ -153,7 +167,7 @@ export default function Login({
   };
 
   const showReadingCredentials = useDelayedBusy(readingCredentials);
-  const busy = loading || autoLogin || showReadingCredentials || webvpnBusy;
+  const busy = loading || autoLogin || showReadingCredentials;
   const loginUpdateText = !updateIndicator ? '' : ({
     available: '更新',
     downloading: updateIndicator.percent === undefined ? '下载中' : `${updateIndicator.percent}%`,
@@ -170,32 +184,15 @@ export default function Login({
           <AppIcon className="login-app-icon" />
           <h1>ZJU Learning Assistant</h1>
           <p className="login-description">使用浙江大学统一身份认证登录</p>
-          {!webvpnReady && !networkChecking && network && <p className="login-vpn-required" role="status">连接 WebVPN 后即可使用统一身份认证登录</p>}
-          {networkChecking ? <p className="login-network-status" role="status">正在检测网络环境…</p> : network && (
-            networkNeedsWebVpn ? (
-              <div className="login-network-block">
-                {!network.webvpn.connected && !forceDirect ? (
-                  <WebVpnPanel status={network} onStatusChange={setNetwork} onBusyChange={setWebvpnBusy}
-                    onConnected={() => { webvpnAutoAttempted.current = true; }}
-                    minimal />
-                ) : (
-                  <div className="login-webvpn-ready" role="status">
-                    <span>WebVPN 已连接{network.webvpn.username ? ` · ${network.webvpn.username}` : ''}</span>
-                    <ActionButton className="login-network-action" onClick={() => { setForceDirect(false); void loadNetworkStatus(); }}>重新检测</ActionButton>
-                  </div>
+          {networkChecking
+            ? <p className="login-network-hint" role="status">正在检测网络环境…</p>
+            : autoConnecting
+              ? <p className="login-network-hint" role="status">正在自动连接 WebVPN…</p>
+              : forceDirect
+                ? <p className="login-network-hint" role="status">已选择直连方式，将直接访问校园网服务</p>
+                : !webvpnReady && network && (
+                  <p className="login-network-hint" role="status">{network.in_campus === true && network.mode === 'webvpn' ? '当前设置为始终使用 WebVPN，连接后即可登录' : '当前不在校园网，连接 WebVPN 后即可登录'}</p>
                 )}
-                <button type="button" className="login-link-button"
-                  onClick={() => { setForceDirect(true); setShowWebVpnOptional(false); void invoke('set_network_route_override', { direct: true }).catch(() => undefined); }}>已通过其他方式接入内网？直接登录</button>
-              </div>
-            ) : (
-              <div className="login-network-inline" role="status">
-                <span>{forceDirect ? '已选择直连方式' : network.in_campus === true ? '已检测到校内网络，可直接登录' : network.mode === 'direct' ? '已设置为仅直连' : '无法检测网络环境，可直接尝试登录，或连接 WebVPN'}</span>
-                <ActionButton className="login-network-action" onClick={() => { setForceDirect(false); setShowWebVpnOptional(false); webvpnAutoAttempted.current = false; void invoke('set_network_route_override', { direct: false }).catch(() => undefined); void loadNetworkStatus(); }}>重新检测</ActionButton>
-                {forceDirect && <button type="button" className="login-link-button" onClick={() => { setForceDirect(false); setShowWebVpnOptional(false); webvpnAutoAttempted.current = false; void invoke('set_network_route_override', { direct: false }).catch(() => undefined); void loadNetworkStatus(); }}>返回</button>}
-                {!forceDirect && networkUnknown && !network.webvpn.connected && <button type="button" className="login-link-button" onClick={() => setShowWebVpnOptional(true)}>使用 WebVPN</button>}
-              </div>
-            )
-          )}
           <Form name="normal_login" className={`login-form${autoLogin ? ' is-auto-login' : ''}`} layout="vertical" requiredMark={false}
             onFinish={onFinish} onValuesChange={() => { manualLoginStarted.current = true; notification.destroy('login-error'); }} form={form} disabled={busy || (!webvpnReady && !forceDirect)} scrollToFirstError
             initialValues={{ username: autoLoginUsername, remember: true }}>
@@ -212,6 +209,29 @@ export default function Login({
               {busy && <LoadingOutlined spin />}{autoLogin ? '正在自动登录' : loading ? '正在登录' : showReadingCredentials ? '正在读取…' : '登录'}
             </ActionButton>
           </Form>
+          <ActionButton
+            className={`login-webvpn-button${network?.webvpn.connected ? ' is-connected' : ''}${!webvpnReady && !networkChecking ? ' is-needed' : ''}`}
+            disabled={networkChecking || autoConnecting}
+            aria-busy={networkChecking || autoConnecting || undefined}
+            aria-haspopup="dialog"
+            onClick={openWebVpn}
+          >
+            {networkChecking || autoConnecting
+              ? <LoadingOutlined spin aria-hidden="true" />
+              : network?.webvpn.connected
+                ? <span className="webvpn-status-dot" aria-hidden="true" />
+                : <GlobalOutlined aria-hidden="true" />}
+            <span>
+              {networkChecking ? '正在检测网络环境'
+                : autoConnecting ? '正在连接 WebVPN'
+                  : network?.webvpn.connected ? `WebVPN 已连接${network.webvpn.username ? ` · ${network.webvpn.username}` : ''}`
+                    : '连接 WebVPN'}
+            </span>
+            {network && !networkChecking && !autoConnecting && !network.webvpn.connected && network.in_campus === true && <span className="login-webvpn-optional">校内可选</span>}
+          </ActionButton>
+          {network && !networkChecking && !autoConnecting && network.in_campus === null && network.mode !== 'direct' && !network.webvpn.connected && network.error && (
+            <p className="login-network-hint login-network-error" role="status">无法检测网络环境，可直接尝试登录；如失败可连接 WebVPN</p>
+          )}
           <span className="login-live-status" role="status" aria-atomic="true">{autoLogin ? '正在自动登录' : loading ? '正在登录' : readingCredentials ? '正在读取自动登录信息' : ''}</span>
           {isPreview && <p className="login-preview-note">预览模式 · 任意填写可登录，学号 error 可测试失败。</p>}
         </div>
@@ -239,5 +259,19 @@ export default function Login({
         </div>
       </footer>
     </main>
+    <WebVpnDialog
+      open={webVpnOpen}
+      status={network}
+      onClose={() => setWebVpnOpen(false)}
+      onStatusChange={next => { if (mounted.current) setNetwork(next); }}
+      onConnected={() => {
+        setForceDirect(false);
+        setWebVpnOpen(false);
+        void invoke<NetworkStatus>('get_network_status').then(next => { if (mounted.current) setNetwork(next); }).catch(() => undefined);
+      }}
+      allowDirectOption
+      directActive={forceDirect}
+      onDirectChange={direct => { applyDirectRoute(direct); setWebVpnOpen(false); }}
+    />
   </>;
 }

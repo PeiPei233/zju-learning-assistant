@@ -101,7 +101,7 @@ export function installPreview() {
           mode: config.network_mode ?? 'auto',
           auto_connect: config.webvpn_auto_connect ?? true,
           auto_reconnect: config.webvpn_auto_reconnect ?? true,
-          webvpn: { connected: network === 'campus' || previewWebVpnUsername !== null, username: network === 'campus' ? '3220100000' : previewWebVpnUsername, saved_username: previewWebVpnSaved, pending_second_step: previewWebVpnPending !== null, phone: previewWebVpnPhone, totp: previewWebVpnPending === 'totp', last_error: previewWebVpnError },
+          webvpn: { connected: previewWebVpnUsername !== null, username: previewWebVpnUsername, saved_username: previewWebVpnSaved, pending_second_step: previewWebVpnPending !== null, phone: previewWebVpnPhone, totp: previewWebVpnPending === 'totp', last_error: previewWebVpnError },
         };
       }
       case 'connect_webvpn': {

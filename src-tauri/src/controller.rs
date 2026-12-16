@@ -154,6 +154,7 @@ pub async fn logout(
 ) -> Result<(), String> {
     info!("logout");
     let mut zju_assist = state.lock().await;
+    zju_assist.set_route_override(false);
     zju_assist.logout();
 
     #[cfg(desktop)]
@@ -1820,7 +1821,10 @@ pub async fn disconnect_webvpn(
     state: State<'_, Arc<Mutex<ZjuAssist>>>,
     forget_credentials: bool,
 ) -> Result<(), String> {
-    info!("disconnect_webvpn: forget_credentials={}", forget_credentials);
+    info!(
+        "disconnect_webvpn: forget_credentials={}",
+        forget_credentials
+    );
     let assist = state.lock().await.clone();
     assist.webvpn_disconnect(forget_credentials).await
 }

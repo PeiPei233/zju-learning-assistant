@@ -213,7 +213,6 @@ impl ZjuAssist {
     }
 
     pub fn logout(&mut self) {
-        self.set_route_override(false);
         self.session.auth.active.store(false, Ordering::Release);
         self.session = Arc::default();
         self.jar = Arc::new(Jar::default());

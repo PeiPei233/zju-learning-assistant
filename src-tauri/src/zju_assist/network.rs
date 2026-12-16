@@ -81,30 +81,57 @@ impl NetworkState {
 
 pub type SharedNetworkState = Arc<RwLock<NetworkState>>;
 
-/// Probes whether this machine is on the ZJU campus network.
+const DIRECT_FALLBACK_PROBE_URL: &str = "https://zjuam.zju.edu.cn/cas/login";
+
+/// Probes whether this machine can directly reach ZJU services (campus network or RVPN).
 pub async fn probe_campus_network() -> Result<bool, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .connect_timeout(Duration::from_secs(3))
         .build()
         .map_err(|error| error.to_string())?;
-    let response = client
-        .get(CAMPUS_PROBE_URL)
+    let probe_error = match client.get(CAMPUS_PROBE_URL).send().await {
+        Ok(response) if response.status().is_success() => {
+            let text = response
+                .text()
+                .await
+                .map_err(|error| format!("读取网络检测结果失败：{}", error.without_url()))?;
+            match text.trim() {
+                "1" | "2" => return Ok(true),
+                "0" => return Ok(false),
+                _ => "网络环境检测返回了无法识别的结果".to_owned(),
+            }
+        }
+        Ok(response) => format!("网络环境检测失败（HTTP {}）", response.status().as_u16()),
+        Err(error) => format!("无法检测网络环境：{}", error.without_url()),
+    };
+    // The mirror probe is occasionally blocked while the campus CAS endpoint is still
+    // directly reachable (e.g. on campus behind a strict proxy). Treat that as direct access.
+    if let Ok(response) = client
+        .get(DIRECT_FALLBACK_PROBE_URL)
+        .timeout(Duration::from_secs(4))
         .send()
         .await
-        .map_err(|error| format!("无法检测网络环境：{}", error.without_url()))?;
-    if !response.status().is_success() {
-        return Err(format!("网络环境检测失败（HTTP {}）", response.status().as_u16()));
+    {
+        let status = response.status();
+        if status.is_success() || status.is_redirection() {
+            return Ok(true);
+        }
     }
-    let text = response
-        .text()
+    // On some off-campus networks both campus probes are blocked directly while the
+    // WebVPN gateway stays reachable. That is still a definite "not on campus" answer.
+    if let Ok(response) = client
+        .get(format!("{}/login", webvpn::WEBVPN_BASE))
+        .timeout(Duration::from_secs(4))
+        .send()
         .await
-        .map_err(|error| format!("读取网络检测结果失败：{}", error.without_url()))?;
-    match text.trim() {
-        "1" | "2" => Ok(true),
-        "0" => Ok(false),
-        _ => Err("网络环境检测返回了无法识别的结果".to_owned()),
+    {
+        let status = response.status();
+        if status.is_success() || status.is_redirection() {
+            return Ok(false);
+        }
     }
+    Err(probe_error)
 }
 
 impl NetworkState {
@@ -116,7 +143,9 @@ impl NetworkState {
             NetworkMode::Direct => NetworkRoute::Direct,
             NetworkMode::WebVpn => NetworkRoute::WebVpn,
             NetworkMode::Auto => match self.in_campus {
-                Some(true) => NetworkRoute::Direct,
+                // On campus, prefer direct unless the user explicitly connected WebVPN.
+                Some(true) if !webvpn.is_connected() => NetworkRoute::Direct,
+                Some(true) => NetworkRoute::WebVpn,
                 Some(false) => NetworkRoute::WebVpn,
                 None => {
                     if webvpn.is_connected() {
@@ -139,17 +168,26 @@ impl super::ZjuAssist {
     }
 
     pub fn active_route(&self) -> NetworkRoute {
-        let state = self.network.read().unwrap_or_else(|error| error.into_inner());
+        let state = self
+            .network
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
         state.active_route(&self.webvpn)
     }
 
     pub fn allow_saved_webvpn_reconnect(&self) -> bool {
-        let state = self.network.read().unwrap_or_else(|error| error.into_inner());
+        let state = self
+            .network
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
         state.auto_reconnect
     }
 
     pub fn allow_saved_webvpn(&self) -> bool {
-        let state = self.network.read().unwrap_or_else(|error| error.into_inner());
+        let state = self
+            .network
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
         if state.route_override == Some(NetworkRoute::Direct) || state.manual_disconnect {
             return false;
         }
@@ -157,7 +195,10 @@ impl super::ZjuAssist {
     }
 
     pub fn set_route_override(&self, direct: bool) {
-        let mut state = self.network.write().unwrap_or_else(|error| error.into_inner());
+        let mut state = self
+            .network
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
         state.route_override = if direct {
             Some(NetworkRoute::Direct)
         } else {
@@ -168,7 +209,10 @@ impl super::ZjuAssist {
     pub async fn detect_network(&self) -> NetworkStatus {
         let result = probe_campus_network().await;
         {
-            let mut state = self.network.write().unwrap_or_else(|error| error.into_inner());
+            let mut state = self
+                .network
+                .write()
+                .unwrap_or_else(|error| error.into_inner());
             state.checked_at = Some(Instant::now());
             match &result {
                 Ok(in_campus) => {
@@ -185,7 +229,10 @@ impl super::ZjuAssist {
     }
 
     pub fn set_network_error(&self, error: Option<String>) {
-        let mut state = self.network.write().unwrap_or_else(|error| error.into_inner());
+        let mut state = self
+            .network
+            .write()
+            .unwrap_or_else(|error| error.into_inner());
         state.error = error;
     }
 
@@ -202,10 +249,13 @@ impl super::ZjuAssist {
             .map_err(|error| error.to_string())?;
         if matches!(outcome, WebVpnLoginOutcome::Connected) {
             self.set_network_error(None);
-            self.network
+            let mut state = self
+                .network
                 .write()
-                .unwrap_or_else(|error| error.into_inner())
-                .manual_disconnect = false;
+                .unwrap_or_else(|error| error.into_inner());
+            state.manual_disconnect = false;
+            // Connecting explicitly supersedes a previous "direct only" override.
+            state.route_override = None;
         }
         Ok(outcome)
     }
@@ -217,7 +267,10 @@ impl super::ZjuAssist {
             .await
             .map_err(|error| error.to_string())?;
         if matches!(outcome, WebVpnLoginOutcome::Connected) {
-            let mut state = self.network.write().unwrap_or_else(|error| error.into_inner());
+            let mut state = self
+                .network
+                .write()
+                .unwrap_or_else(|error| error.into_inner());
             state.manual_disconnect = false;
             state.route_override = None;
         }
@@ -236,10 +289,12 @@ impl super::ZjuAssist {
             .map_err(|error| error.to_string())?;
         if matches!(outcome, WebVpnLoginOutcome::Connected) {
             self.set_network_error(None);
-            self.network
+            let mut state = self
+                .network
                 .write()
-                .unwrap_or_else(|error| error.into_inner())
-                .manual_disconnect = false;
+                .unwrap_or_else(|error| error.into_inner());
+            state.manual_disconnect = false;
+            state.route_override = None;
         }
         Ok(outcome)
     }
@@ -247,7 +302,10 @@ impl super::ZjuAssist {
     pub async fn webvpn_disconnect(&self, forget_credentials: bool) -> Result<(), String> {
         self.webvpn.disconnect().await;
         {
-            let mut state = self.network.write().unwrap_or_else(|error| error.into_inner());
+            let mut state = self
+                .network
+                .write()
+                .unwrap_or_else(|error| error.into_inner());
             state.manual_disconnect = true;
         }
         if forget_credentials {
@@ -265,7 +323,10 @@ impl super::ZjuAssist {
 
     pub async fn network_status(&self) -> NetworkStatus {
         let saved_username = Self::saved_webvpn_username().await;
-        let state = self.network.read().unwrap_or_else(|error| error.into_inner());
+        let state = self
+            .network
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
         let webvpn = self.webvpn.status(saved_username);
         NetworkStatus {
             in_campus: state.in_campus,
@@ -277,3 +338,6 @@ impl super::ZjuAssist {
         }
     }
 }
+
+
+

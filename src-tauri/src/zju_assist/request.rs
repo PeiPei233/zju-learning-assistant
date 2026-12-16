@@ -4,9 +4,7 @@ use bytes::Bytes;
 use futures::stream::{BoxStream, StreamExt};
 use log::info;
 use reqwest::cookie::{CookieStore, Jar};
-use reqwest::header::{
-    HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, LOCATION, USER_AGENT,
-};
+use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, LOCATION, USER_AGENT};
 use reqwest::{Client, IntoUrl, Method, Response, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -139,15 +137,24 @@ impl ZjuResponse {
     }
 
     pub async fn text(self) -> Result<String, ZjuError> {
-        self.inner.text().await.map_err(|error| ZjuError::from(error.without_url()))
+        self.inner
+            .text()
+            .await
+            .map_err(|error| ZjuError::from(error.without_url()))
     }
 
     pub async fn json<T: DeserializeOwned>(self) -> Result<T, ZjuError> {
-        self.inner.json().await.map_err(|error| ZjuError::from(error.without_url()))
+        self.inner
+            .json()
+            .await
+            .map_err(|error| ZjuError::from(error.without_url()))
     }
 
     pub async fn bytes(self) -> Result<Bytes, ZjuError> {
-        self.inner.bytes().await.map_err(|error| ZjuError::from(error.without_url()))
+        self.inner
+            .bytes()
+            .await
+            .map_err(|error| ZjuError::from(error.without_url()))
     }
 
     pub fn bytes_stream(self) -> BoxStream<'static, Result<Bytes, ZjuError>> {
@@ -169,7 +176,7 @@ struct ZjuCookieStore {
 }
 
 fn is_gateway_cookie(name: &str) -> bool {
-    name.starts_with("wengine_vpn_ticket") || name == "route"
+    name.starts_with("wengine_vpn_ticket") || matches!(name, "route" | "refresh")
 }
 
 fn is_encoded_gateway_url(url: &Url) -> bool {
@@ -221,9 +228,10 @@ fn rewrite_cookie_for_real_url(header: &str, gateway_url: &Url, real_url: &Url) 
                 if domain == "webvpn.zju.edu.cn" || domain.is_empty() {
                     continue;
                 }
-                if real_url.host_str().is_some_and(|host| {
-                    domain == host || host.ends_with(&format!(".{domain}"))
-                }) {
+                if real_url
+                    .host_str()
+                    .is_some_and(|host| domain == host || host.ends_with(&format!(".{domain}")))
+                {
                     out.push_str(&format!("; Domain={value}"));
                 } else {
                     continue;
@@ -267,13 +275,17 @@ impl CookieStore for ZjuCookieStore {
         if url.host_str() == Some("webvpn.zju.edu.cn") && is_encoded_gateway_url(url) {
             let real_url = unwrap_url(url);
             let gateway_jar = self.session.gateway_jar();
-            let gateway_url = Url::parse(super::webvpn::WEBVPN_BASE).unwrap_or_else(|_| url.clone());
+            let gateway_url =
+                Url::parse(super::webvpn::WEBVPN_BASE).unwrap_or_else(|_| url.clone());
             for header in cookie_headers {
                 let Ok(header) = header.to_str() else {
                     continue;
                 };
                 let first = header.split(';').next().unwrap_or("");
-                let name = first.split_once('=').map(|(name, _)| name.trim()).unwrap_or("");
+                let name = first
+                    .split_once('=')
+                    .map(|(name, _)| name.trim())
+                    .unwrap_or("");
                 if is_gateway_cookie(name) {
                     // Ticket refreshes come from the login flow; ignore anonymous tickets
                     // issued with login redirects so a valid ticket is not clobbered.
@@ -298,7 +310,10 @@ impl CookieStore for ZjuCookieStore {
                     continue;
                 };
                 let first = header.split(';').next().unwrap_or("");
-                let name = first.split_once('=').map(|(name, _)| name.trim()).unwrap_or("");
+                let name = first
+                    .split_once('=')
+                    .map(|(name, _)| name.trim())
+                    .unwrap_or("");
                 if name.starts_with("wengine_vpn_ticket") {
                     continue;
                 }
@@ -354,14 +369,20 @@ fn build_client(assist: &ZjuAssist, use_proxy: bool) -> Result<Client, ZjuError>
     } else {
         builder.no_proxy()
     };
-    builder.build().map_err(|error| ZjuError::from(error.without_url()))
+    builder
+        .build()
+        .map_err(|error| ZjuError::from(error.without_url()))
 }
 
 fn is_gateway_login_response(response: &Response, actual_url: &Url) -> bool {
     if actual_url.host_str() != Some("webvpn.zju.edu.cn") {
         return false;
     }
-    let Some(location) = response.headers().get(LOCATION).and_then(|v| v.to_str().ok()) else {
+    let Some(location) = response
+        .headers()
+        .get(LOCATION)
+        .and_then(|v| v.to_str().ok())
+    else {
         return false;
     };
     let location = location.trim();
@@ -394,13 +415,12 @@ fn resolve_redirect_location(
         }
     }
     let parsed = if location.starts_with("http://") || location.starts_with("https://") {
-        Url::parse(location).map_err(|error| ZjuError::message(format!("无效的跳转地址：{error}")))?
+        Url::parse(location)
+            .map_err(|error| ZjuError::message(format!("无效的跳转地址：{error}")))?
     } else if location.starts_with("//") {
         Url::parse(&format!("https:{location}"))
             .map_err(|error| ZjuError::message(format!("无效的跳转地址：{error}")))?
-    } else if use_webvpn
-        && (location.starts_with("/https/") || location.starts_with("/http/"))
-    {
+    } else if use_webvpn && (location.starts_with("/https/") || location.starts_with("/http/")) {
         Url::parse(&format!("{}{}", super::webvpn::WEBVPN_BASE, location))
             .map_err(|error| ZjuError::message(format!("无效的跳转地址：{error}")))?
     } else {
@@ -416,7 +436,9 @@ fn resolve_redirect_location(
 }
 
 fn has_header(headers: &HeaderMap, name: &str) -> bool {
-    headers.keys().any(|key| key.as_str().eq_ignore_ascii_case(name))
+    headers
+        .keys()
+        .any(|key| key.as_str().eq_ignore_ascii_case(name))
 }
 
 fn strip_content_headers(headers: &mut HeaderMap) {
@@ -561,14 +583,14 @@ impl ZjuRequestBuilder {
         if let Some(body) = body {
             request = request.body(body.clone());
         }
-        request.send().await.map_err(|error| ZjuError::from(error.without_url()))
+        request
+            .send()
+            .await
+            .map_err(|error| ZjuError::from(error.without_url()))
     }
 
     async fn execute(&self, proxy_first: bool) -> Result<ZjuResponse, ZjuError> {
-        let mut current_url = self
-            .url
-            .clone()
-            .map_err(ZjuError::message)?;
+        let mut current_url = self.url.clone().map_err(ZjuError::message)?;
         let mut method = self.method.clone();
         let mut headers = self.headers.clone();
         let mut body = self.body.clone();
@@ -577,7 +599,8 @@ impl ZjuRequestBuilder {
         let mut webvpn_retried = false;
 
         loop {
-            let use_webvpn = route == NetworkRoute::WebVpn && super::webvpn::should_rewrite(&current_url);
+            let use_webvpn =
+                route == NetworkRoute::WebVpn && super::webvpn::should_rewrite(&current_url);
             if use_webvpn {
                 self.assist
                     .webvpn
@@ -742,11 +765,18 @@ mod tests {
     fn cookie_domain_gateway_is_dropped_and_zju_domain_kept() {
         let gateway = Url::parse("https://webvpn.zju.edu.cn/https/abcd/user/courses").unwrap();
         let real = Url::parse("https://courses.zju.edu.cn/user/courses").unwrap();
-        let dropped = rewrite_cookie_for_real_url("sess=1; Domain=webvpn.zju.edu.cn; Path=/https/abcd/", &gateway, &real).unwrap();
+        let dropped = rewrite_cookie_for_real_url(
+            "sess=1; Domain=webvpn.zju.edu.cn; Path=/https/abcd/",
+            &gateway,
+            &real,
+        )
+        .unwrap();
         assert!(!dropped.contains("webvpn.zju.edu.cn"));
         // no domain attribute means host-only on the real URL
         assert!(dropped.starts_with("sess=1;"));
-        let kept = rewrite_cookie_for_real_url("TGT=2; Domain=.zju.edu.cn; Path=/", &gateway, &real).unwrap();
+        let kept =
+            rewrite_cookie_for_real_url("TGT=2; Domain=.zju.edu.cn; Path=/", &gateway, &real)
+                .unwrap();
         assert!(kept.contains("Domain=.zju.edu.cn"));
         assert!(kept.contains("Path=/"));
     }
@@ -754,19 +784,27 @@ mod tests {
     #[test]
     fn redirect_location_is_unwrapped_and_relative_joins_virtual_host() {
         let virtual_url = Url::parse("https://courses.zju.edu.cn/user/courses").unwrap();
-        let encoded = rewrite_url(&Url::parse("https://zdbk.zju.edu.cn/jwglxt/x").unwrap()).unwrap();
+        let encoded =
+            rewrite_url(&Url::parse("https://zdbk.zju.edu.cn/jwglxt/x").unwrap()).unwrap();
         let resolved = resolve_redirect_location(encoded.as_str(), &virtual_url, true).unwrap();
         assert_eq!(resolved.as_str(), "https://zdbk.zju.edu.cn/jwglxt/x");
         let relative = resolve_redirect_location("/login?service=abc", &virtual_url, true).unwrap();
-        assert_eq!(relative.as_str(), "https://courses.zju.edu.cn/login?service=abc");
+        assert_eq!(
+            relative.as_str(),
+            "https://courses.zju.edu.cn/login?service=abc"
+        );
     }
 
     #[test]
     fn detects_gateway_login_redirect() {
         use reqwest::Response;
         // Only the URL shape can be checked without building a Response; smoke-test helper URL logic.
-        assert!(is_webvpn_login_url(&Url::parse("https://webvpn.zju.edu.cn/login").unwrap()));
-        assert!(!is_webvpn_login_url(&Url::parse("https://webvpn.zju.edu.cn/https/abc/").unwrap()));
+        assert!(is_webvpn_login_url(
+            &Url::parse("https://webvpn.zju.edu.cn/login").unwrap()
+        ));
+        assert!(!is_webvpn_login_url(
+            &Url::parse("https://webvpn.zju.edu.cn/https/abc/").unwrap()
+        ));
         let _ = std::marker::PhantomData::<Response>;
     }
 }
