@@ -261,6 +261,7 @@ struct PendingLogin {
     username: String,
     password: String,
     remember: bool,
+    explicit: bool,
     jar: Arc<Jar>,
 }
 
@@ -307,8 +308,8 @@ fn parse_login_page(html: &str) -> Result<LoginPageFields> {
     })
 }
 
-fn gateway_client(jar: Arc<Jar>, timeout: Duration) -> Result<Client> {
-    Client::builder()
+fn gateway_client(jar: Arc<Jar>, timeout: Duration, no_proxy: bool) -> Result<Client> {
+    let builder = Client::builder()
         .cookie_provider(jar)
         .redirect(Policy::limited(5))
         .timeout(timeout)
@@ -321,9 +322,43 @@ fn gateway_client(jar: Arc<Jar>, timeout: Duration) -> Result<Client> {
                 HeaderValue::from_static("application/json, text/plain, */*"),
             );
             headers
-        })
-        .build()
-        .context("无法创建 WebVPN 客户端")
+        });
+    let builder = if no_proxy {
+        builder.no_proxy()
+    } else {
+        builder
+    };
+    builder.build().context("无法创建 WebVPN 客户端")
+}
+
+async fn fetch_login_page(
+    client: &Client,
+    login_url: &str,
+) -> Result<reqwest::Response, reqwest::Error> {
+    client
+        .get(login_url)
+        .header(REFERER, format!("{WEBVPN_BASE}/"))
+        .send()
+        .await
+}
+
+async fn send_second_step(pending: &PendingLogin, code: &str) -> Result<String> {
+    let client = gateway_client(pending.jar.clone(), Duration::from_secs(15), false)?;
+    let form = [("username", pending.username.as_str()), ("code", code)];
+    let response = client
+        .post(format!("{WEBVPN_BASE}/do-second-login"))
+        .header(
+            CONTENT_TYPE,
+            "application/x-www-form-urlencoded; charset=UTF-8",
+        )
+        .header(REFERER, format!("{WEBVPN_BASE}/login"))
+        .header(ORIGIN, WEBVPN_BASE)
+        .header("X-Requested-With", "XMLHttpRequest")
+        .form(&form)
+        .send()
+        .await
+        .map_err(|error| anyhow!("WebVPN 二次验证请求失败：{}", error.without_url()))?;
+    Ok(response.text().await.unwrap_or_default())
 }
 
 fn json_payload(text: &str) -> Value {
@@ -495,23 +530,41 @@ impl WebVpnSession {
         remember: bool,
         explicit: bool,
     ) -> Result<WebVpnLoginOutcome> {
-        if !explicit {
+        if explicit {
+            // A fresh manual attempt supersedes any previous pending second-step login.
+            self.state.lock().unwrap().pending = None;
+        } else {
             let state = self.state.lock().unwrap();
             if let Some((at, error)) = &state.last_failure {
                 if at.elapsed() < AUTO_FAILURE_COOLDOWN {
                     bail!("WebVPN 上次登录失败（{error}），请手动重试");
                 }
             }
+            if state.pending.is_some() {
+                bail!("WebVPN 账号需要二次验证，请先完成验证");
+            }
         }
         let jar = Arc::new(Jar::default());
-        let client = gateway_client(jar.clone(), Duration::from_secs(15))?;
+        let mut client = gateway_client(jar.clone(), Duration::from_secs(15), false)?;
         let login_url = format!("{WEBVPN_BASE}/login");
-        let page = client
-            .get(&login_url)
-            .header(REFERER, format!("{WEBVPN_BASE}/"))
-            .send()
-            .await
-            .map_err(|error| anyhow!("无法访问 WebVPN 登录页：{}", error.without_url()))?;
+        let page = match fetch_login_page(&client, &login_url).await {
+            Ok(page) => page,
+            Err(proxy_error) => {
+                let direct = gateway_client(jar.clone(), Duration::from_secs(15), true)?;
+                match fetch_login_page(&direct, &login_url).await {
+                    Ok(page) => {
+                        client = direct;
+                        page
+                    }
+                    Err(_) => {
+                        return Err(anyhow!(
+                            "无法访问 WebVPN 登录页：{}",
+                            proxy_error.without_url()
+                        ))
+                    }
+                }
+            }
+        };
         if !page.status().is_success() {
             bail!("WebVPN 登录页返回 HTTP {}", page.status().as_u16());
         }
@@ -603,9 +656,13 @@ impl WebVpnSession {
                 username: username.to_owned(),
                 password: password.to_owned(),
                 remember,
+                explicit,
                 jar: jar.clone(),
             });
             state.last_error = None;
+            if !explicit {
+                state.last_failure = Some((Instant::now(), "需要二次验证".to_owned()));
+            }
             drop(state);
             info!(
                 "WebVPN login requires second step kind={}",
@@ -636,15 +693,18 @@ impl WebVpnSession {
             self.record_failure(&message);
             bail!(message);
         }
-        self.finish_login(jar, username, password, remember).await
+        self.finish_login(jar, username, password, explicit.then_some(remember))
+            .await
     }
 
+    /// `remember`: `Some(true)` saves credentials, `Some(false)` clears saved credentials,
+    /// `None` leaves saved credentials untouched (automatic reconnects must not delete them).
     async fn finish_login(
         &self,
         jar: Arc<Jar>,
         username: &str,
         password: &str,
-        remember: bool,
+        remember: Option<bool>,
     ) -> Result<WebVpnLoginOutcome> {
         {
             let mut state = self.state.lock().unwrap();
@@ -655,20 +715,40 @@ impl WebVpnSession {
             state.last_error = None;
             state.last_failure = None;
         }
-        if remember {
-            let username = username.to_owned();
-            let password = password.to_owned();
-            match tokio::task::spawn_blocking(move || save_credentials(&username, &password)).await
-            {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => log::warn!("Save WebVPN credentials failed: {error}"),
-                Err(error) => log::warn!("Save WebVPN credentials task failed: {error}"),
+        let mut warning = None;
+        match remember {
+            Some(true) => {
+                let username = username.to_owned();
+                let password = password.to_owned();
+                match tokio::task::spawn_blocking(move || save_credentials(&username, &password))
+                    .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        log::warn!("Save WebVPN credentials failed: {error}");
+                        warning = Some(format!("已连接 WebVPN，但无法保存凭据：{error}"));
+                    }
+                    Err(error) => {
+                        log::warn!("Save WebVPN credentials task failed: {error}");
+                        warning = Some(format!("已连接 WebVPN，但无法保存凭据：{error}"));
+                    }
+                }
             }
-        } else if tokio::task::spawn_blocking(clear_credentials)
-            .await
-            .is_err()
-        {
-            log::warn!("Clear WebVPN saved credentials task failed");
+            Some(false) => match tokio::task::spawn_blocking(clear_credentials).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    log::warn!("Clear WebVPN saved credentials failed: {error}");
+                    warning = Some(format!("已连接 WebVPN，但无法清除已保存的凭据：{error}"));
+                }
+                Err(error) => {
+                    log::warn!("Clear WebVPN saved credentials task failed: {error}");
+                    warning = Some(format!("已连接 WebVPN，但无法清除已保存的凭据：{error}"));
+                }
+            },
+            None => {}
+        }
+        if let Some(warning) = warning {
+            self.state.lock().unwrap().last_error = Some(warning);
         }
         info!("WebVPN login succeeded");
         Ok(WebVpnLoginOutcome::Connected)
@@ -696,13 +776,13 @@ impl WebVpnSession {
 
     /// Connects using credentials saved in the system keyring, without prompting.
     pub async fn connect_saved(&self) -> Result<WebVpnLoginOutcome> {
-        let credentials = self.credential_for_auto().await?;
         let _guard = self.login_lock.lock().await;
+        let credentials = self.credential_for_auto(true).await?;
         self.perform_login(&credentials.0, &credentials.1, true, false)
             .await
     }
 
-    async fn credential_for_auto(&self) -> Result<(String, String)> {
+    async fn credential_for_auto(&self, allow_saved: bool) -> Result<(String, String)> {
         let credentials = {
             let state = self.state.lock().unwrap();
             if let (Some(username), Some(password)) = (&state.username, &state.password) {
@@ -713,6 +793,9 @@ impl WebVpnSession {
         };
         if let Some(credentials) = credentials {
             return Ok(credentials);
+        }
+        if !allow_saved {
+            bail!("未保存 WebVPN 凭据");
         }
         match tokio::task::spawn_blocking(load_credentials).await {
             Ok(Ok(Some(credentials))) => Ok(credentials),
@@ -739,22 +822,16 @@ impl WebVpnSession {
         let Some(pending) = pending else {
             bail!("没有等待完成的 WebVPN 二次验证，请重新登录");
         };
-        let client = gateway_client(pending.jar.clone(), Duration::from_secs(15))?;
-        let form = [("username", pending.username.as_str()), ("code", code)];
-        let response = client
-            .post(format!("{WEBVPN_BASE}/do-second-login"))
-            .header(
-                CONTENT_TYPE,
-                "application/x-www-form-urlencoded; charset=UTF-8",
-            )
-            .header(REFERER, format!("{WEBVPN_BASE}/login"))
-            .header(ORIGIN, WEBVPN_BASE)
-            .header("X-Requested-With", "XMLHttpRequest")
-            .form(&form)
-            .send()
-            .await
-            .map_err(|error| anyhow!("WebVPN 二次验证请求失败：{}", error.without_url()))?;
-        let text = response.text().await.unwrap_or_default();
+        let text = match send_second_step(&pending, code).await {
+            Ok(text) => text,
+            Err(error) => {
+                let message = error.to_string();
+                let mut state = self.state.lock().unwrap();
+                state.pending = Some(pending);
+                state.last_error = Some(message.clone());
+                bail!(message);
+            }
+        };
         let payload = json_payload(&text);
         if payload["success"].as_bool() != Some(true) {
             let message = if payload_message(&payload).is_empty() {
@@ -771,26 +848,36 @@ impl WebVpnSession {
         if !has_ticket(&pending.jar) {
             let message = "WebVPN 二次验证后未获得有效票据，请重新登录".to_owned();
             let mut state = self.state.lock().unwrap();
+            state.pending = Some(pending);
             state.last_error = Some(message.clone());
             bail!(message);
         }
+        let saved_remember = pending.explicit.then_some(pending.remember || remember);
         self.finish_login(
             pending.jar,
             &pending.username,
             &pending.password,
-            pending.remember || remember,
+            saved_remember,
         )
         .await
     }
 
     pub async fn disconnect(&self) {
+        let _guard = self.login_lock.lock().await;
         let mut state = self.state.lock().unwrap();
         state.jar = Arc::new(Jar::default());
         state.username = None;
         state.password = None;
         state.pending = None;
         state.last_error = None;
-        // Keep last_failure cleared as this is an explicit reset.
+        state.last_failure = None;
+    }
+
+    /// Drops any pending second-step login so the user can enter a different account.
+    pub fn cancel_pending(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.pending = None;
+        state.last_error = None;
         state.last_failure = None;
     }
 
@@ -804,7 +891,7 @@ impl WebVpnSession {
         if self.is_connected() {
             return Ok(());
         }
-        let credentials = match self.credential_for_auto().await {
+        let credentials = match self.credential_for_auto(allow_saved).await {
             Ok(credentials) => credentials,
             Err(error) if allow_saved => return Err(error),
             Err(_) => bail!("当前不在校园网，请先连接 WebVPN"),
@@ -822,7 +909,7 @@ impl WebVpnSession {
     }
 
     /// Re-authenticates after the gateway reports an expired ticket. Concurrent callers share one login.
-    pub async fn relogin(&self, stale_ticket: Option<String>, allow_saved: bool) -> Result<()> {
+    pub async fn relogin(&self, stale_ticket: Option<String>, allow_reconnect: bool) -> Result<()> {
         let _guard = self.login_lock.lock().await;
         let current = self.ticket_value();
         if current.is_some()
@@ -831,11 +918,13 @@ impl WebVpnSession {
         {
             return Ok(());
         }
-        let credentials = match self.credential_for_auto().await {
-            Ok(credentials) => credentials,
-            Err(error) if allow_saved => return Err(error),
-            Err(_) => bail!("WebVPN 会话已过期，请重新连接 WebVPN"),
-        };
+        if !allow_reconnect {
+            bail!("WebVPN 会话已过期，请重新连接 WebVPN");
+        }
+        let credentials = self
+            .credential_for_auto(true)
+            .await
+            .map_err(|_| anyhow!("WebVPN 会话已过期，请重新连接 WebVPN"))?;
         let outcome = self
             .perform_login(&credentials.0, &credentials.1, false, false)
             .await

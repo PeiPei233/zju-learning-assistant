@@ -189,7 +189,12 @@ fn is_encoded_gateway_url(url: &Url) -> bool {
         return false;
     };
     let scheme = scheme.split('-').next().unwrap_or("");
-    matches!(scheme, "http" | "https") && parts.next().is_some()
+    if !matches!(scheme, "http" | "https") {
+        return false;
+    }
+    parts
+        .next()
+        .is_some_and(|encoded_host| super::webvpn::decode_host(encoded_host).is_some())
 }
 
 /// Rewrites an upstream Set-Cookie header received through the gateway so it applies to
@@ -421,7 +426,13 @@ fn resolve_redirect_location(
         Url::parse(&format!("https:{location}"))
             .map_err(|error| ZjuError::message(format!("无效的跳转地址：{error}")))?
     } else if use_webvpn && (location.starts_with("/https/") || location.starts_with("/http/")) {
-        Url::parse(&format!("{}{}", super::webvpn::WEBVPN_BASE, location))
+        let gateway = Url::parse(&format!("{}{}", super::webvpn::WEBVPN_BASE, location))
+            .map_err(|error| ZjuError::message(format!("无效的跳转地址：{error}")))?;
+        if is_encoded_gateway_url(&gateway) {
+            return Ok(unwrap_url(&gateway));
+        }
+        virtual_url
+            .join(location)
             .map_err(|error| ZjuError::message(format!("无效的跳转地址：{error}")))?
     } else {
         virtual_url
@@ -779,6 +790,13 @@ mod tests {
                 .unwrap();
         assert!(kept.contains("Domain=.zju.edu.cn"));
         assert!(kept.contains("Path=/"));
+    }
+
+    #[test]
+    fn relative_https_path_is_not_mistaken_for_gateway_url() {
+        let virtual_url = Url::parse("https://zdbk.zju.edu.cn/jwglxt/x").unwrap();
+        let resolved = resolve_redirect_location("/https/docs", &virtual_url, true).unwrap();
+        assert_eq!(resolved.as_str(), "https://zdbk.zju.edu.cn/https/docs");
     }
 
     #[test]

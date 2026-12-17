@@ -36,6 +36,7 @@ export function installPreview() {
   let previewWebVpnError: string | null = null;
   let previewWebVpnPending: string | null = null;
   let previewWebVpnPhone: string | null = null;
+  let previewWebVpnManualDisconnect = false;
   const previewTodos = makePreviewTodos();
   const nearDeadline = new Date(Date.now() + 10 * 60000).toISOString();
   const downloads = new Map<string, () => void>();
@@ -101,34 +102,56 @@ export function installPreview() {
           mode: config.network_mode ?? 'auto',
           auto_connect: config.webvpn_auto_connect ?? true,
           auto_reconnect: config.webvpn_auto_reconnect ?? true,
+          manual_disconnect: previewWebVpnManualDisconnect,
           webvpn: { connected: previewWebVpnUsername !== null, username: previewWebVpnUsername, saved_username: previewWebVpnSaved, pending_second_step: previewWebVpnPending !== null, phone: previewWebVpnPhone, totp: previewWebVpnPending === 'totp', last_error: previewWebVpnError },
         };
       }
       case 'connect_webvpn': {
+        previewWebVpnPending = null;
+        previewWebVpnPhone = null;
+        previewWebVpnError = null;
         if (new URLSearchParams(window.location.search).get('webvpn') === 'error') throw new Error('WebVPN 账号或密码错误。请确认填写的是上网账号（VPN 账号）及其密码，而非统一身份认证密码。');
         if (args.username === 'phone') { previewWebVpnPending = 'phone'; previewWebVpnPhone = '138****5678'; return { status: 'need_phone_code', phone: '138****5678' }; }
         if (args.username === 'totp') { previewWebVpnPending = 'totp'; return { status: 'need_totp' }; }
         previewWebVpnUsername = String(args.username || '');
         previewWebVpnSaved = args.remember ? previewWebVpnUsername : null;
-        previewWebVpnError = null;
+        previewWebVpnManualDisconnect = false;
         return { status: 'connected' };
       }
       case 'connect_webvpn_saved': {
+        previewWebVpnPending = null;
+        previewWebVpnPhone = null;
+        previewWebVpnError = null;
         if (new URLSearchParams(window.location.search).get('webvpn') === 'autosaved-error') throw new Error('WebVPN 自动连接失败：账号或密码错误');
         previewWebVpnUsername = previewWebVpnSaved ?? '3220100000';
+        previewWebVpnManualDisconnect = false;
         return { status: 'connected' };
       }
       case 'submit_webvpn_second_step': {
         previewWebVpnUsername = '3220100000';
         previewWebVpnPending = null;
+        previewWebVpnPhone = null;
+        previewWebVpnError = null;
+        previewWebVpnManualDisconnect = false;
+        if (args.remember) previewWebVpnSaved = previewWebVpnUsername;
         return { status: 'connected' };
+      }
+      case 'cancel_webvpn_second_step': {
+        previewWebVpnPending = null;
+        previewWebVpnPhone = null;
+        previewWebVpnError = null;
+        return null;
       }
       case 'disconnect_webvpn': {
         previewWebVpnUsername = null;
+        previewWebVpnPending = null;
+        previewWebVpnPhone = null;
         previewWebVpnError = null;
+        previewWebVpnManualDisconnect = true;
         if (args.forgetCredentials) previewWebVpnSaved = null;
         return null;
       }
+      case 'set_network_route_override': return null;
       case 'check_login': return loggedIn;
       case 'login':
         if (new URLSearchParams(window.location.search).has('autoLogin') && !failed.has('autoLogin')) {

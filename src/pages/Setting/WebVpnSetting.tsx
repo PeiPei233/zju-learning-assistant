@@ -36,14 +36,9 @@ export default function WebVpnSetting({ active }: { active: boolean }) {
     }
   }, []);
 
+  // Refresh when entering Settings so runtime WebVPN changes from the login page are reflected.
   useEffect(() => {
-    if (active) void refresh(false);
-  }, [active, refresh]);
-
-  // Reflect runtime WebVPN changes made on the login page when entering Settings.
-  useEffect(() => {
-    if (!active || !ready) return;
-    void refresh(false);
+    if (active && ready) void refresh(false);
   }, [active, ready, refresh]);
 
   const modeOptions: { value: NetworkMode; label: string }[] = [
@@ -76,8 +71,8 @@ export default function WebVpnSetting({ active }: { active: boolean }) {
         {status?.webvpn.connected ? '管理连接' : '登录 WebVPN'}
       </ActionButton>}
     </SettingField>
-    <SettingField label="登录后自动连接 WebVPN" description="校外使用自动模式时，启动后尝试使用已保存的 WebVPN 凭据连接。">
-      {descriptionId => <Switch aria-label="登录后自动连接 WebVPN" aria-describedby={descriptionId}
+    <SettingField label="自动连接 WebVPN" description="启动应用后，校外或始终使用 WebVPN 时自动使用已保存的 WebVPN 凭据连接。">
+      {descriptionId => <Switch aria-label="自动连接 WebVPN" aria-describedby={descriptionId}
         disabled={savingSettings} checked={config.webvpn_auto_connect}
         onChange={value => void updateConfigField('webvpn_auto_connect', value)} />}
     </SettingField>

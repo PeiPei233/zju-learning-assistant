@@ -16,7 +16,7 @@ export function setPreviewBackend(backend?: PreviewBackend) { preview = backend;
 const activeOperations = new Set<object>();
 let installingUpdate = false;
 const needsUpdateGuard = (command: string) => command.startsWith('start_download_')
-  || ['export_todo', 'export_caldav', 'export_todo_from_tray', 'set_config', 'get_uploads_list', 'login', 'complete_login_setup', 'connect_webvpn', 'connect_webvpn_saved', 'submit_webvpn_second_step', 'disconnect_webvpn'].includes(command);
+  || ['export_todo', 'export_caldav', 'export_todo_from_tray', 'set_config', 'get_uploads_list', 'login', 'complete_login_setup', 'connect_webvpn', 'connect_webvpn_saved', 'submit_webvpn_second_step', 'cancel_webvpn_second_step', 'disconnect_webvpn'].includes(command);
 
 export function beginUpdateInstallation() {
   if (installingUpdate) throw new Error('正在安装更新');

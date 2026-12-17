@@ -39,6 +39,7 @@ pub struct NetworkStatus {
     pub mode: NetworkMode,
     pub auto_connect: bool,
     pub auto_reconnect: bool,
+    pub manual_disconnect: bool,
     pub webvpn: WebVpnStatus,
 }
 
@@ -71,11 +72,13 @@ impl Default for NetworkState {
 impl NetworkState {
     pub fn apply_config(&mut self, mode: &str, auto_connect: bool, auto_reconnect: bool) {
         if let Some(parsed) = NetworkMode::parse(mode) {
+            if parsed != self.mode {
+                self.route_override = None;
+            }
             self.mode = parsed;
         }
         self.auto_connect = auto_connect;
         self.auto_reconnect = auto_reconnect;
-        self.route_override = None;
     }
 }
 
@@ -88,12 +91,31 @@ const PROBE_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) 
 
 /// Probes whether this machine can directly reach ZJU services (campus network or RVPN).
 pub async fn probe_campus_network() -> Result<bool, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .connect_timeout(Duration::from_secs(3))
-        .user_agent(PROBE_USER_AGENT)
-        .build()
-        .map_err(|error| error.to_string())?;
+    let build = |no_proxy: bool| -> Result<reqwest::Client, String> {
+        let builder = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .connect_timeout(Duration::from_secs(3))
+            .user_agent(PROBE_USER_AGENT);
+        let builder = if no_proxy {
+            builder.no_proxy()
+        } else {
+            builder
+        };
+        builder.build().map_err(|error| error.to_string())
+    };
+    let proxied = build(false)?;
+    match probe_campus_network_with(&proxied).await {
+        Ok(in_campus) => Ok(in_campus),
+        Err(proxied_error) => match build(true) {
+            Ok(direct) => probe_campus_network_with(&direct)
+                .await
+                .map_err(|_| proxied_error),
+            Err(_) => Err(proxied_error),
+        },
+    }
+}
+
+async fn probe_campus_network_with(client: &reqwest::Client) -> Result<bool, String> {
     let probe_error = match client.get(CAMPUS_PROBE_URL).send().await {
         Ok(response) if response.status().is_success() => {
             let text = response
@@ -184,7 +206,7 @@ impl super::ZjuAssist {
             .network
             .read()
             .unwrap_or_else(|error| error.into_inner());
-        state.auto_reconnect
+        state.auto_reconnect && !state.manual_disconnect
     }
 
     pub fn allow_saved_webvpn(&self) -> bool {
@@ -271,6 +293,7 @@ impl super::ZjuAssist {
             .await
             .map_err(|error| error.to_string())?;
         if matches!(outcome, WebVpnLoginOutcome::Connected) {
+            self.set_network_error(None);
             let mut state = self
                 .network
                 .write()
@@ -313,9 +336,21 @@ impl super::ZjuAssist {
             state.manual_disconnect = true;
         }
         if forget_credentials {
-            let _ = tokio::task::spawn_blocking(webvpn::clear_credentials).await;
+            match tokio::task::spawn_blocking(webvpn::clear_credentials).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    return Err(format!("清除已保存的 WebVPN 凭据失败：{error}"));
+                }
+                Err(error) => {
+                    return Err(format!("清除已保存的 WebVPN 凭据失败：{error}"));
+                }
+            }
         }
         Ok(())
+    }
+
+    pub async fn webvpn_cancel_second_step(&self) {
+        self.webvpn.cancel_pending();
     }
 
     pub async fn saved_webvpn_username() -> Option<String> {
@@ -338,7 +373,26 @@ impl super::ZjuAssist {
             mode: state.mode,
             auto_connect: state.auto_connect,
             auto_reconnect: state.auto_reconnect,
+            manual_disconnect: state.manual_disconnect,
             webvpn,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unrelated_config_update_preserves_route_override() {
+        let mut state = NetworkState::default();
+        state.route_override = Some(NetworkRoute::Direct);
+        state.apply_config("auto", false, false);
+        assert_eq!(state.route_override, Some(NetworkRoute::Direct));
+        assert!(!state.auto_connect);
+
+        state.apply_config("webvpn", false, false);
+        assert_eq!(state.route_override, None);
+        assert_eq!(state.mode, NetworkMode::WebVpn);
     }
 }

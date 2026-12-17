@@ -1808,6 +1808,15 @@ pub async fn submit_webvpn_second_step(
 }
 
 #[tauri::command]
+pub async fn cancel_webvpn_second_step(
+    state: State<'_, Arc<Mutex<ZjuAssist>>>,
+) -> Result<(), String> {
+    let assist = state.lock().await.clone();
+    assist.webvpn_cancel_second_step().await;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn set_network_route_override(
     state: State<'_, Arc<Mutex<ZjuAssist>>>,
     direct: bool,

@@ -426,6 +426,7 @@ pub fn run() {
             controller::connect_webvpn,
             controller::connect_webvpn_saved,
             controller::submit_webvpn_second_step,
+            controller::cancel_webvpn_second_step,
             controller::disconnect_webvpn,
             controller::set_network_route_override,
         ])

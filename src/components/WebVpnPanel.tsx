@@ -132,6 +132,19 @@ export default function WebVpnPanel({ status, onStatusChange, onConnected }: Web
       if (!mounted.current) return;
       setBusy(false);
       setError(errorMessage(err));
+      void refreshStatus();
+    }
+  };
+
+  const cancelPending = async () => {
+    if (busy) return;
+    setPending(null);
+    setError(null);
+    try {
+      await invoke('cancel_webvpn_second_step');
+      await refreshStatus();
+    } catch (err) {
+      if (mounted.current) setError(errorMessage(err));
     }
   };
 
@@ -162,6 +175,7 @@ export default function WebVpnPanel({ status, onStatusChange, onConnected }: Web
       await refreshStatus();
     } catch (err) {
       if (mounted.current) setError(errorMessage(err));
+      void refreshStatus();
     } finally {
       if (mounted.current) setDisconnecting(false);
     }
@@ -183,6 +197,7 @@ export default function WebVpnPanel({ status, onStatusChange, onConnected }: Web
 
   const savedUsername = status.webvpn.saved_username;
   const canUseSaved = !!savedUsername && !status.webvpn.connected && pending === null;
+  const directMode = status.mode === 'direct';
   const networkLabel = status.in_campus === true ? '校内网络' : status.in_campus === false ? '校外网络' : '网络环境未知';
 
   return <div className="webvpn-panel">
@@ -194,6 +209,7 @@ export default function WebVpnPanel({ status, onStatusChange, onConnected }: Web
       </button>
     </div>
     {status.in_campus === null && status.error && <p className="webvpn-note" role="status">无法自动检测：{status.error}</p>}
+    {directMode && <p className="webvpn-note" role="status">当前网络模式为「仅直连」，WebVPN 不会用于访问校园网服务。请在「设置」中切换为「自动」或「始终使用 WebVPN」后再连接。</p>}
 
     {status.webvpn.connected && !pending && !editing ? <div className="webvpn-connected-view">
       <div className="webvpn-connected" role="status">
@@ -224,7 +240,7 @@ export default function WebVpnPanel({ status, onStatusChange, onConnected }: Web
         <ActionButton variant="primary" type="submit" className="webvpn-submit" disabled={busy} aria-busy={busy}>
           {busy && <LoadingOutlined spin aria-hidden="true" />}{busy ? '正在验证' : '验证并连接'}
         </ActionButton>
-        <ActionButton variant="secondary" disabled={busy} onClick={() => { setPending(null); setError(null); }}>返回重新填写账号</ActionButton>
+        <ActionButton variant="secondary" disabled={busy} onClick={() => void cancelPending()}>返回重新填写账号</ActionButton>
       </div>
     </Form> : <Form layout="vertical" form={form} onFinish={values => void connect(values)} className="webvpn-panel-form" requiredMark={false}
       initialValues={{ username: savedUsername ?? '', password: '', remember: true }}
@@ -243,14 +259,15 @@ export default function WebVpnPanel({ status, onStatusChange, onConnected }: Web
       </div>
       {error && <p className="webvpn-error" role="alert">{error}</p>}
       <div className="webvpn-panel-actions">
-        <ActionButton variant="primary" type="submit" className="webvpn-submit" disabled={busy} aria-busy={busy}>
+        <ActionButton variant="primary" type="submit" className="webvpn-submit" disabled={busy || directMode} aria-busy={busy}>
           {busy && <LoadingOutlined spin aria-hidden="true" />}{busy ? '正在连接 WebVPN' : '连接 WebVPN'}
         </ActionButton>
-        {canUseSaved && <ActionButton variant="secondary" disabled={busy} onClick={() => void connectSaved()}>
+        {canUseSaved && <ActionButton variant="secondary" disabled={busy || directMode} onClick={() => void connectSaved()}>
           使用已保存的凭据连接{savedUsername ? `（${savedUsername}）` : ''}
         </ActionButton>}
         {status.webvpn.connected && <ActionButton variant="secondary" disabled={busy} onClick={() => { setEditing(false); setError(null); }}>返回</ActionButton>}
       </div>
+      {savedUsername && !status.webvpn.connected && <button type="button" className="text-button webvpn-clear-credentials" disabled={busy || disconnecting} onClick={() => void disconnect(true)}>清除已保存的凭据（{savedUsername}）</button>}
     </Form>}
   </div>;
 }

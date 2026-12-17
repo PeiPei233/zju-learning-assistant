@@ -70,6 +70,7 @@ export interface NetworkStatus {
   mode: NetworkMode;
   auto_connect: boolean;
   auto_reconnect: boolean;
+  manual_disconnect: boolean;
   webvpn: WebVpnStatus;
 }
 

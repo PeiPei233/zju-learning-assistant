@@ -113,7 +113,7 @@ export default function Login({
   const webvpnReady = !networkChecking && (forceDirect || !networkNeedsWebVpn || (network?.webvpn.connected ?? false));
   useEffect(() => {
     if (!network || webvpnReady || webvpnAutoAttempted.current) return;
-    if (!network.webvpn.saved_username || network.mode === 'direct' || !network.auto_connect) return;
+    if (!network.webvpn.saved_username || network.mode === 'direct' || !network.auto_connect || network.manual_disconnect) return;
     webvpnAutoAttempted.current = true;
     setAutoConnecting(true);
     const refresh = () => invoke<NetworkStatus>('get_network_status').then(next => { if (mounted.current) setNetwork(next); }).catch(() => undefined);
@@ -209,7 +209,7 @@ export default function Login({
               {busy && <LoadingOutlined spin />}{autoLogin ? '正在自动登录' : loading ? '正在登录' : showReadingCredentials ? '正在读取…' : '登录'}
             </ActionButton>
           </Form>
-          <ActionButton
+          {network?.mode !== 'direct' && <ActionButton
             className={`login-webvpn-button${network?.webvpn.connected ? ' is-connected' : ''}${!webvpnReady && !networkChecking ? ' is-needed' : ''}`}
             disabled={networkChecking || autoConnecting}
             aria-busy={networkChecking || autoConnecting || undefined}
@@ -228,7 +228,7 @@ export default function Login({
                     : '连接 WebVPN'}
             </span>
             {network && !networkChecking && !autoConnecting && !network.webvpn.connected && network.in_campus === true && <span className="login-webvpn-optional">校内可选</span>}
-          </ActionButton>
+          </ActionButton>}
           {network && !networkChecking && !autoConnecting && network.in_campus === null && network.mode !== 'direct' && !network.webvpn.connected && network.error && (
             <p className="login-network-hint login-network-error" role="status">无法检测网络环境，可直接尝试登录；如失败可连接 WebVPN</p>
           )}
