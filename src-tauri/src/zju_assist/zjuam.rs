@@ -37,6 +37,16 @@ pub(super) struct AuthState {
     yjsy: Mutex<ServiceLogin>,
 }
 
+fn parse_cas_execution(text: &str) -> Option<String> {
+    if !text.contains("统一身份认证平台") {
+        return None;
+    }
+    let re = Regex::new(r#"<input type="hidden" name="execution" value="(.*?)" />"#).ok()?;
+    re.captures(text)
+        .and_then(|cap| cap.get(1).map(|m| m.as_str().to_owned()))
+        .filter(|value| !value.is_empty())
+}
+
 impl ZjuAssist {
     pub async fn login(&mut self, username: &str, password: &str) -> Result<()> {
         if self.is_login() && self.username == username {
@@ -50,26 +60,56 @@ impl ZjuAssist {
         }
         self.logout();
         // Race only the login page, with independent CAS cookies for each route.
-        let attempts = [true, false].map(|proxy_first| {
-            let mut candidate = self.clone();
-            candidate.jar = Arc::new(Jar::default());
-            candidate.proxy_first = Arc::new(AtomicBool::new(proxy_first));
-            Box::pin(async move {
-                let execution = candidate
-                    .get_cas_execution(true)
-                    .await?
-                    .ok_or_else(|| anyhow!("Execution value not found"))?;
-                Ok::<_, anyhow::Error>((candidate, execution))
-            })
-        });
-        let ((candidate, execution), _) = futures::future::select_ok(attempts).await?;
-        self.jar = candidate.jar;
-        self.proxy_first.store(
-            candidate.proxy_first.load(Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
-        self.authenticate_cas(username, password, Some(execution))
-            .await?;
+        // Through WebVPN every request shares the gateway's single upstream session, so
+        // concurrent logins clobber the CAS session and make the POST fail; try in turn.
+        if self.active_route() == crate::zju_assist::NetworkRoute::WebVpn {
+            let mut last_error = None;
+            let mut winner = None;
+            for proxy_first in [true, false] {
+                let mut candidate = self.clone();
+                candidate.jar = Arc::new(Jar::default());
+                candidate.proxy_first = Arc::new(AtomicBool::new(proxy_first));
+                match candidate.get_cas_execution(true).await {
+                    Ok(Some(execution)) => {
+                        winner = Some((candidate, execution));
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(error) => last_error = Some(error),
+                }
+            }
+            let (candidate, execution) = winner.ok_or_else(|| {
+                last_error.unwrap_or_else(|| anyhow!("Execution value not found"))
+            })?;
+            self.jar = candidate.jar;
+            self.proxy_first.store(
+                candidate.proxy_first.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            self.authenticate_cas(username, password, Some(execution))
+                .await?;
+        } else {
+            let attempts = [true, false].map(|proxy_first| {
+                let mut candidate = self.clone();
+                candidate.jar = Arc::new(Jar::default());
+                candidate.proxy_first = Arc::new(AtomicBool::new(proxy_first));
+                Box::pin(async move {
+                    let execution = candidate
+                        .get_cas_execution(true)
+                        .await?
+                        .ok_or_else(|| anyhow!("Execution value not found"))?;
+                    Ok::<_, anyhow::Error>((candidate, execution))
+                })
+            });
+            let ((candidate, execution), _) = futures::future::select_ok(attempts).await?;
+            self.jar = candidate.jar;
+            self.proxy_first.store(
+                candidate.proxy_first.load(Ordering::Relaxed),
+                Ordering::Relaxed,
+            );
+            self.authenticate_cas(username, password, Some(execution))
+                .await?;
+        }
         self.username = username.to_owned();
         self.password = password.to_owned();
         self.session.auth.active.store(true, Ordering::Release);
@@ -77,6 +117,39 @@ impl ZjuAssist {
     }
 
     async fn get_cas_execution(&self, single_attempt: bool) -> Result<Option<String>> {
+        let mut text = self.fetch_cas_login_page(single_attempt).await?;
+        if let Some(execution) = parse_cas_execution(&text) {
+            return Ok(Some(execution));
+        }
+        if text.contains("统一身份认证平台") {
+            return Err(anyhow!("Execution value not found"));
+        }
+        let webvpn_route = self.active_route() == crate::zju_assist::NetworkRoute::WebVpn;
+        // Under WebVPN the upstream CAS cookies live on the gateway, so the local jar has
+        // no iPlanetDirectoryPro cookie. An active app session is still a valid SSO session.
+        if self.is_login() && (webvpn_route || self.has_sso_cookie()) {
+            return Ok(None);
+        }
+        if webvpn_route {
+            // A previous login (possibly for another account) left the gateway-side CAS
+            // session signed in, so GET /cas/login redirects to the service portal instead
+            // of showing the login form. Sign out through the gateway first to get a fresh
+            // CAS login page and verify the submitted credentials.
+            if let Err(error) = self.send_cas_logout(single_attempt).await {
+                log::warn!("CAS logout before login failed: {error}");
+            }
+            text = self.fetch_cas_login_page(single_attempt).await?;
+            if let Some(execution) = parse_cas_execution(&text) {
+                return Ok(Some(execution));
+            }
+            if !text.contains("统一身份认证平台") {
+                log::warn!("CAS login page unavailable after logout; still not showing login form");
+            }
+        }
+        Err(anyhow!("统一身份认证返回了异常页面，请重试"))
+    }
+
+    async fn fetch_cas_login_page(&self, single_attempt: bool) -> Result<String> {
         let request = self.get("https://zjuam.zju.edu.cn/cas/login");
         let res = if single_attempt {
             request.send_once().await
@@ -85,29 +158,29 @@ impl ZjuAssist {
         }
         .and_then(|response| response.error_for_status())
         .map_err(|error| error.without_url())?;
+        res.text().await.map_err(Into::into)
+    }
 
-        let text = res.text().await?;
-        if !text.contains("统一身份认证平台") {
-            // Reuse the existing SSO session; the service still validates its ticket.
-            let has_sso_cookie = self
-                .cookie_header(&"https://zjuam.zju.edu.cn/cas/login".parse()?)
-                .is_some_and(|value| {
-                    value
-                        .split(';')
-                        .any(|cookie| cookie.trim().starts_with("iPlanetDirectoryPro="))
-                });
-            if self.is_login() && has_sso_cookie {
-                return Ok(None);
-            }
-            return Err(anyhow!("统一身份认证返回了异常页面，请重试"));
+    async fn send_cas_logout(&self, single_attempt: bool) -> Result<()> {
+        let request = self.get("https://zjuam.zju.edu.cn/cas/logout");
+        let response = if single_attempt {
+            request.send_once().await
+        } else {
+            request.send().await
         }
-        let re = Regex::new(r#"<input type="hidden" name="execution" value="(.*?)" />"#).unwrap();
-        let execution = re
-            .captures(&text)
-            .and_then(|cap| cap.get(1).map(|m| m.as_str().to_owned()))
-            .filter(|value| !value.is_empty())
-            .ok_or(anyhow!("Execution value not found"))?;
-        Ok(Some(execution))
+        .map_err(|error| error.without_url())?;
+        // Drain the body so the connection can be reused; the final page is irrelevant.
+        let _ = response.text().await;
+        Ok(())
+    }
+
+    fn has_sso_cookie(&self) -> bool {
+        self.cookie_header(&"https://zjuam.zju.edu.cn/cas/login".parse().unwrap())
+            .is_some_and(|value| {
+                value
+                    .split(';')
+                    .any(|cookie| cookie.trim().starts_with("iPlanetDirectoryPro="))
+            })
     }
 
     async fn authenticate_cas(

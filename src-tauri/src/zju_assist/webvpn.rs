@@ -1,7 +1,7 @@
 //! ZJU WebVPN (wengine / wrdvpn) client.
 //!
 //! The gateway exposes internal sites as reverse-proxied paths:
-//! `https://webvpn.zju.edu.cn/<scheme>[-<port>]/<encrypted-host>/<path>?<query>&vpn-12-o2-<host>`.
+//! `https://webvpn.zju.edu.cn/<scheme>[-<port>]/<encrypted-host>/<path>?vpn-12-o2-<host>&<query>`.
 //! Host names are encrypted with AES-128-CFB using a fixed key/IV; the login password is
 //! encrypted with AES-128-CFB using key/IV parameters embedded in the login page script.
 use aes::cipher::{AsyncStreamCipher, KeyIvInit};
@@ -142,7 +142,12 @@ pub fn should_rewrite(url: &Url) -> bool {
 }
 
 /// Converts a real URL into its WebVPN gateway form.
-/// Percent-encoding of the original path/query is preserved verbatim.
+///
+/// The `vpn-12-o2-<host>` marker must be the **first** query parameter: the gateway only
+/// treats it as its routing marker when it leads the query string, strips it from the
+/// forwarded query, and rewrites upstream `Location` headers correctly. Appending it at the
+/// end leaks the marker into the target query and makes CAS service redirects loop back to
+/// the login page.
 pub fn rewrite_url(real: &Url) -> Result<Url> {
     if real.host_str() == Some("webvpn.zju.edu.cn") {
         return Ok(real.clone());
@@ -160,17 +165,14 @@ pub fn rewrite_url(real: &Url) -> Result<Url> {
         Some(port) => format!("{scheme}-{port}"),
     };
     let encoded = encode_host(&host)?;
-    let mut text = format!("{WEBVPN_BASE}/{scheme_part}/{encoded}{}", real.path());
     let query = real.query().unwrap_or("");
-    if !query.is_empty() {
-        text.push('?');
-        text.push_str(query);
-        text.push('&');
-    } else {
-        text.push('?');
-    }
+    let mut text = format!("{WEBVPN_BASE}/{scheme_part}/{encoded}{}?", real.path());
     text.push_str("vpn-12-o2-");
     text.push_str(&host);
+    if !query.is_empty() {
+        text.push('&');
+        text.push_str(query);
+    }
     Url::parse(&text).map_err(|error| anyhow!("无法生成 WebVPN 地址：{error}"))
 }
 
@@ -899,6 +901,10 @@ mod tests {
         let vpn = rewrite_url(&real).unwrap();
         assert_eq!(vpn.host_str(), Some("webvpn.zju.edu.cn"));
         assert!(vpn.path().starts_with("/https/77726476706e69737468656265737421f3f8548e34357b1e64029ce29d51367b72b0/api/my-courses"));
+        assert_eq!(
+            vpn.query(),
+            Some("vpn-12-o2-courses.zju.edu.cn&page=2&x=a%20b")
+        );
         assert_eq!(
             unwrap_url(&vpn).as_str(),
             "https://courses.zju.edu.cn/api/my-courses?page=2&x=a%20b"

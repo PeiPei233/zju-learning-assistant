@@ -796,6 +796,17 @@ mod tests {
     }
 
     #[test]
+    fn encoded_redirect_with_ticket_and_marker_first_unwraps() {
+        let virtual_url = Url::parse("https://courses.zju.edu.cn/user/courses").unwrap();
+        let location = "https://webvpn.zju.edu.cn/https/77726476706e69737468656265737421f3f8548e34357b1e64029ce29d51367b72b0/user/courses?vpn-12-o2-identity.zju.edu.cn&ticket=ST-1";
+        let resolved = resolve_redirect_location(location, &virtual_url, true).unwrap();
+        assert_eq!(
+            resolved.as_str(),
+            "https://courses.zju.edu.cn/user/courses?ticket=ST-1"
+        );
+    }
+
+    #[test]
     fn detects_gateway_login_redirect() {
         use reqwest::Response;
         // Only the URL shape can be checked without building a Response; smoke-test helper URL logic.

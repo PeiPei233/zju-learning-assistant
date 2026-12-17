@@ -82,12 +82,16 @@ impl NetworkState {
 pub type SharedNetworkState = Arc<RwLock<NetworkState>>;
 
 const DIRECT_FALLBACK_PROBE_URL: &str = "https://zjuam.zju.edu.cn/cas/login";
+/// The WebVPN gateway rejects the default reqwest User-Agent with HTTP 500, so probes
+/// use a browser User-Agent to get a reliable answer from the login page.
+const PROBE_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36";
 
 /// Probes whether this machine can directly reach ZJU services (campus network or RVPN).
 pub async fn probe_campus_network() -> Result<bool, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .connect_timeout(Duration::from_secs(3))
+        .user_agent(PROBE_USER_AGENT)
         .build()
         .map_err(|error| error.to_string())?;
     let probe_error = match client.get(CAMPUS_PROBE_URL).send().await {
@@ -338,6 +342,3 @@ impl super::ZjuAssist {
         }
     }
 }
-
-
-

@@ -3,9 +3,7 @@ use crate::model::{ClassroomCourse, Subject};
 use anyhow::{anyhow, Result};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
-use reqwest::{
-    header::{HeaderMap, AUTHORIZATION, USER_AGENT},
-};
+use reqwest::header::{HeaderMap, AUTHORIZATION, USER_AGENT};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -73,7 +71,9 @@ impl ZjuAssist {
         if body.contains("统一身份认证平台") {
             return Err(anyhow!("登录已失效，请重试"));
         }
-        self.get_token()?;
+        if self.active_route() != crate::zju_assist::NetworkRoute::WebVpn {
+            self.get_token()?;
+        }
         Ok(String::new())
     }
 
@@ -81,10 +81,9 @@ impl ZjuAssist {
         if !self.is_login() {
             return Err(anyhow!("Not login"));
         }
-        if let Some(cookies) = self.cookie_header(&url::Url::parse("https://classroom.zju.edu.cn")?) {
-            let cookie_str = percent_decode_str(&cookies)
-                .decode_utf8_lossy()
-                .to_string();
+        if let Some(cookies) = self.cookie_header(&url::Url::parse("https://classroom.zju.edu.cn")?)
+        {
+            let cookie_str = percent_decode_str(&cookies).decode_utf8_lossy().to_string();
             let re = Regex::new(r#"\{i:\d+;s:\d+:"_token";i:\d+;s:\d+:"(.+?)";\}"#).unwrap();
             let token = re
                 .captures(&cookie_str)
@@ -96,12 +95,41 @@ impl ZjuAssist {
         }
     }
 
+    /// Builds the common JSON request headers for classroom APIs.
+    ///
+    /// Under WebVPN the gateway keeps upstream session cookies server-side and does not
+    /// forward `Set-Cookie`, so the `_token` cookie that becomes the Bearer token is not
+    /// visible locally. The classroom APIs authenticate by the proxied session cookie
+    /// alone; sending an empty or bogus Bearer header makes them reject the request (code
+    /// 5006), so the Authorization header is omitted when no token is available.
+    fn classroom_auth_headers(&self) -> Result<HeaderMap> {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            USER_AGENT,
+            "Mozilla/5.0 (X11; Linux x86_64; rv:88.0) Gecko/20100101 Firefox/88.0"
+                .parse()
+                .unwrap(),
+        );
+        match self.get_token() {
+            Ok(token) => {
+                headers.insert(AUTHORIZATION, format!("Bearer {}", token).parse().unwrap());
+            }
+            Err(error) if self.active_route() == crate::zju_assist::NetworkRoute::WebVpn => {
+                log::debug!("Classroom token unavailable through WebVPN; using session cookie only: {error}");
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(headers)
+    }
+
     pub async fn keep_classroom_alive(&mut self) -> Result<()> {
         self.ensure_service(Service::Classroom, false).await?;
         if !self.is_login() {
             return Err(anyhow!("Not login"));
         }
-        if self.get_token().is_err() {
+        if self.active_route() != crate::zju_assist::NetworkRoute::WebVpn
+            && self.get_token().is_err()
+        {
             self.ensure_service(Service::Classroom, true).await?;
         }
         Ok(())
@@ -112,15 +140,7 @@ impl ZjuAssist {
         if !self.is_login() {
             return Err(anyhow!("Not login"));
         }
-        let token = self.get_token()?;
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            USER_AGENT,
-            "Mozilla/5.0 (X11; Linux x86_64; rv:88.0) Gecko/20100101 Firefox/88.0"
-                .parse()
-                .unwrap(),
-        );
-        headers.insert(AUTHORIZATION, format!("Bearer {}", token).parse().unwrap());
+        let headers = self.classroom_auth_headers()?;
 
         let mut subs = Vec::new();
 
@@ -148,15 +168,7 @@ impl ZjuAssist {
         if !self.is_login() {
             return Err(anyhow!("Not login"));
         }
-        let token = self.get_token()?;
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            USER_AGENT,
-            "Mozilla/5.0 (X11; Linux x86_64; rv:88.0) Gecko/20100101 Firefox/88.0"
-                .parse()
-                .unwrap(),
-        );
-        headers.insert(AUTHORIZATION, format!("Bearer {}", token).parse().unwrap());
+        let headers = self.classroom_auth_headers()?;
 
         let mut subs = Vec::new();
 
@@ -194,15 +206,7 @@ impl ZjuAssist {
         if !self.is_login() {
             return Err(anyhow!("Not login"));
         }
-        let token = self.get_token()?;
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            USER_AGENT,
-            "Mozilla/5.0 (X11; Linux x86_64; rv:88.0) Gecko/20100101 Firefox/88.0"
-                .parse()
-                .unwrap(),
-        );
-        headers.insert(AUTHORIZATION, format!("Bearer {}", token).parse().unwrap());
+        let headers = self.classroom_auth_headers()?;
 
         let res = self
             .get("https://classroom.zju.edu.cn/userapi/v1/infosimple")
@@ -270,15 +274,7 @@ impl ZjuAssist {
         if !self.is_login() {
             return Err(anyhow!("Not login"));
         }
-        let token = self.get_token()?;
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            USER_AGENT,
-            "Mozilla/5.0 (X11; Linux x86_64; rv:88.0) Gecko/20100101 Firefox/88.0"
-                .parse()
-                .unwrap(),
-        );
-        headers.insert(AUTHORIZATION, format!("Bearer {}", token).parse().unwrap());
+        let headers = self.classroom_auth_headers()?;
 
         let res = self
             .get("https://classroom.zju.edu.cn/userapi/v1/infosimple")
