@@ -24,7 +24,7 @@ html body {
   --control-height: 34px;
   --control-radius: 6px;
   --control-font-size: var(--font-size-base);
-  --control-icon-size: 15px;
+  --control-icon-size: calc(15px * var(--font-scale));
   --canvas: #fff;
   --panel: #f4f4f1;
   --rail: #eaeae7;
@@ -276,7 +276,7 @@ a:hover .status-badge .ant-badge-count {
 
 .course-filter-retry>.anticon {
   flex-shrink: 0;
-  font-size: 10px;
+  font-size: var(--icon-size-2xs);
 }
 
 .course-filter-status {
@@ -513,7 +513,7 @@ a:hover .status-badge .ant-badge-count {
 }
 
 .fetch-state>.anticon {
-  font-size: 20px;
+  font-size: var(--icon-size-xl);
 }
 
 .fetch-state-inline {
@@ -528,7 +528,7 @@ a:hover .status-badge .ant-badge-count {
 
 .fetch-state-inline>.anticon {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--icon-size-sm);
 }
 
 .resource-rows>.fetch-state {

@@ -52,6 +52,16 @@ export interface CalDavCalendar {
 
 export type CourseFolderFormat = 'course' | 'course_teacher' | 'term_course' | 'term_course_teacher';
 
+export const FONT_SIZE_OPTIONS = [
+  { value: 14, label: '小' },
+  { value: 16, label: '中' },
+  { value: 18, label: '大' },
+  { value: 20, label: '特大' },
+] as const;
+
+export type FontSize = typeof FONT_SIZE_OPTIONS[number]['value'];
+export const DEFAULT_FONT_SIZE: FontSize = 16;
+
 export class Config {
   save_path!: string
   course_folder_format!: CourseFolderFormat;
@@ -70,6 +80,7 @@ export class Config {
   auto_open_download_list!: boolean
   auto_select_all_courseware!: boolean
   theme!: 'system' | 'light' | 'dark'
+  font_size!: FontSize
   tray!: boolean
   max_concurrent_tasks!: number
   auto_start!: boolean
@@ -93,7 +104,7 @@ export class Config {
   llm_hide_think_tag!: boolean
 
   constructor(config?: Partial<Config>) {
-    Object.assign(this, { theme: 'system', course_folder_format: 'course', ding_secret: '', score_auto_sync: true, todo_auto_sync: true, score_system_notification: true, score_ding_notification: false, todo_system_notification: true, todo_ding_notification: false, todo_reminder_minutes: [60], excluded_upload_extensions: [], auto_open_download_list: false, auto_select_all_courseware: true, caldav_server: '', caldav_username: '', caldav_password: '', caldav_calendar: '', caldav_task_list: '' }, config);
+    Object.assign(this, { theme: 'system', font_size: DEFAULT_FONT_SIZE, course_folder_format: 'course', ding_secret: '', score_auto_sync: true, todo_auto_sync: true, score_system_notification: true, score_ding_notification: false, todo_system_notification: true, todo_ding_notification: false, todo_reminder_minutes: [60], excluded_upload_extensions: [], auto_open_download_list: false, auto_select_all_courseware: true, caldav_server: '', caldav_username: '', caldav_password: '', caldav_calendar: '', caldav_task_list: '' }, config);
   }
 
   clone(): Config {

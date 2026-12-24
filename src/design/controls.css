@@ -9,7 +9,7 @@
 .disabled-action-host-block { display: flex; width: 100%; }
 .disabled-action-host:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ant-input-prefix, .ant-input-suffix { color: var(--muted); }
-.ant-input-suffix .icon-button { width: 22px; height: 22px; flex-shrink: 0; font-size: 12px; }
+.ant-input-suffix .icon-button { width: 22px; height: 22px; flex-shrink: 0; font-size: var(--icon-size-sm); }
 .ant-input-suffix:has(> .input-clear-empty) { display: none; }
 
 :root:not([data-theme="dark"]) .context-panel {
@@ -57,7 +57,7 @@
 .action-button.choice-button[aria-pressed="true"] { background: var(--choice-selected); }
 .action-button.choice-button[aria-pressed="true"]:hover:not(:disabled) { background: var(--choice-selected-hover); }
 .choice-check { display: inline-flex; align-items: center; justify-content: flex-end; flex-shrink: 0; width: 0; height: 16px; overflow: hidden; opacity: 0; transition: width 180ms ease, opacity 180ms ease; }
-.choice-check > .anticon { flex-shrink: 0; width: 12px; font-size: 12px; }
+.choice-check > .anticon { flex-shrink: 0; width: 12px; font-size: var(--icon-size-sm); }
 .choice-button[aria-pressed="true"] .choice-check { width: 19px; opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .choice-check { transition: none; } }
 
@@ -181,7 +181,7 @@
 .course-range-title { flex-shrink: 0; font-size: var(--font-size-lg); font-weight: 600; line-height: 24px; white-space: nowrap; }
 .course-range-current { font-size: var(--font-size-lg); font-weight: 400; line-height: 24px; color: var(--muted); }
 .course-range-divider { flex-shrink: 0; font-size: var(--font-size-lg); font-weight: 400; line-height: 24px; color: var(--muted); }
-.course-range-heading .course-range-trigger > .anticon { flex-shrink: 0; font-size: 11px; color: var(--muted); }
+.course-range-heading .course-range-trigger > .anticon { flex-shrink: 0; font-size: var(--icon-size-xs); color: var(--muted); }
 .course-range-heading .course-range-trigger:hover:not(:disabled), .course-range-heading .course-range-trigger[aria-expanded="true"] { background: var(--field-hover); }
 .course-range-menu .ant-dropdown-menu { min-width: 250px; }
 .course-range-menu .ant-dropdown-menu .ant-dropdown-menu-item { padding: 10px 12px; }
