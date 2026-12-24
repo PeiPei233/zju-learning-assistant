@@ -15,7 +15,7 @@ import { invoke, dialog } from '../../bridge';
 import { useConfig } from '../../context/ConfigContext';
 import LlmSetting from './LlmSetting';
 import SubtitleSetting from './SubtitleSetting';
-import { CourseFolderFormat, VersionInfo } from '../../model';
+import { FONT_SIZE_OPTIONS, type CourseFolderFormat, type VersionInfo } from '../../model';
 import { useConfigAutosave } from '../../hooks/useConfigAutosave';
 import dayjs from 'dayjs';
 import { todoReminderMessage, reminderLabel, reminderOptions } from '../../reminders';
@@ -341,6 +341,14 @@ export default function Setting({
           <SettingField label="外观模式"><Segmented aria-label="外观模式" disabled={savingSettings} value={config.theme}
             options={[{ label: '浅色', value: 'light' }, { label: '深色', value: 'dark' }, { label: '跟随系统', value: 'system' }]}
             onChange={value => void updateConfigField('theme', value)} /></SettingField>
+          <SettingField label="字体大小" description="调整主要页面与控件的文字大小，切换后立即生效。">{descriptionId => <Segmented
+            className="settings-font-size-control"
+            aria-label="字体大小"
+            aria-describedby={descriptionId}
+            disabled={savingSettings}
+            value={config.font_size}
+            options={FONT_SIZE_OPTIONS.map(option => ({ value: option.value, label: `${option.label} ${option.value}` }))}
+            onChange={value => void updateConfigField('font_size', value)} />}</SettingField>
         </SettingGroup>
         <SettingGroup title="运行方式">
           <SettingField label="关闭应用后保持后台运行" description="关闭窗口后继续运行，并保留托盘图标。">{descriptionId => <><SettingSwitch aria-label="关闭应用后保持后台运行" field="tray" checked={config.tray} onChange={value => updateConfigField('tray', value)} aria-describedby={descriptionId} /></>}</SettingField>

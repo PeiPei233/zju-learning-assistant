@@ -1,5 +1,16 @@
 /* The font-size scale is generated from Ant Design defaults in theme.ts. */
 :root {
+  --font-scale: 1;
+  --font-size-caption: 13px;
+  --icon-size-2xs: 10px;
+  --icon-size-xs: 11px;
+  --icon-size-sm: 12px;
+  --icon-size-md: 16px;
+  --icon-size-lg: 19px;
+  --icon-size-xl: 20px;
+  --icon-size-2xl: 21px;
+  --icon-size-3xl: 24px;
+  --icon-size-4xl: 28px;
   --font-system: -apple-system, BlinkMacSystemFont, 'Segoe UI';
   --font-fallback: Roboto, 'Helvetica Neue', Arial;
   --font-body: var(--font-system), sans-serif;

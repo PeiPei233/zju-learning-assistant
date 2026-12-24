@@ -6,9 +6,13 @@ export const TOOLTIP_DELAY = 0.4;
 // Full-row actions need more time to distinguish browsing from intentional hover.
 export const TOOLTIP_DELAY_LONG = 0.8;
 
-const { fontSizeSM, fontSize, fontSizeLG, fontSizeXL, fontSizeHeading3 } = theme.getDesignToken();
+const defaultTokens = theme.getDesignToken();
+const defaultFontSize = defaultTokens.fontSize;
 
-export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: string } {
+export function createControlTheme(dark: boolean, fontSize = defaultFontSize): { theme: ThemeConfig; css: string } {
+  const { fontSizeSM, fontSizeLG, fontSizeXL, fontSizeHeading3 } = theme.getDesignToken({ token: { fontSize } });
+  const fontScale = fontSize / defaultFontSize;
+  const scaledPx = (value: number) => `${Math.round(value * fontScale * 100) / 100}px`;
   const colors = dark
     ? {
         field: '#292928', hover: '#333331', text: '#e4e4df', muted: '#a2a29c', selected: '#383835',
@@ -45,12 +49,23 @@ export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: st
       --selected: ${selected};
       --control-height: ${controlMetrics.height}px;
       --control-radius: ${controlMetrics.radius}px;
-      --control-icon-size: ${controlMetrics.icon}px;
+      --control-icon-size: ${scaledPx(controlMetrics.icon)};
+      --font-scale: ${fontScale};
       --font-size-sm: ${fontSizeSM}px;
       --font-size-base: ${fontSize}px;
       --font-size-lg: ${fontSizeLG}px;
       --font-size-xl: ${fontSizeXL}px;
       --font-size-2xl: ${fontSizeHeading3}px;
+      --font-size-caption: ${scaledPx(13)};
+      --icon-size-2xs: ${scaledPx(10)};
+      --icon-size-xs: ${scaledPx(11)};
+      --icon-size-sm: ${scaledPx(12)};
+      --icon-size-md: ${scaledPx(16)};
+      --icon-size-lg: ${scaledPx(19)};
+      --icon-size-xl: ${scaledPx(20)};
+      --icon-size-2xl: ${scaledPx(21)};
+      --icon-size-3xl: ${scaledPx(24)};
+      --icon-size-4xl: ${scaledPx(28)};
     }`,
     theme: {
       algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
@@ -64,6 +79,7 @@ export function createControlTheme(dark: boolean): { theme: ThemeConfig; css: st
         controlOutline: colors.focus, controlOutlineWidth: 1,
         borderRadius: controlMetrics.radius,
         controlHeight: controlMetrics.height, controlHeightSM: 28,
+        fontSize,
         fontFamily: 'var(--font-controls)',
       },
       components: {

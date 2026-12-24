@@ -59,7 +59,7 @@
 
 .download-file-icon {
   color: var(--muted);
-  font-size: 21px;
+  font-size: var(--icon-size-2xl);
 }
 
 .download-task-copy {

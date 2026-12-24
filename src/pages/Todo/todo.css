@@ -1,5 +1,5 @@
 .todo-actions { gap: 8px; }
-.todo-actions .tool-button > .todo-export-caret { font-size: 11px; color: var(--muted); }
+.todo-actions .tool-button > .todo-export-caret { font-size: var(--icon-size-xs); color: var(--muted); }
 .todo-list .resource-heading { flex-wrap: wrap; gap: 0 6px; }
 .todo-list .resource-heading h2 { white-space: nowrap; }
 @container (max-width: 360px) {
