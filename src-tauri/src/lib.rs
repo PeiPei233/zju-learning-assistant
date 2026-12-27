@@ -1,4 +1,6 @@
 mod controller;
+#[cfg(desktop)]
+mod mcp;
 #[cfg(target_os = "linux")]
 use utils::linux_chrome;
 mod model;
@@ -123,6 +125,11 @@ fn show_main_window(window: tauri::WebviewWindow) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
+    if mcp::requested_from_env() {
+        mcp::run();
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_os::init())
