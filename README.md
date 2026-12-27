@@ -65,6 +65,10 @@ P.S. 由于没有购买 CA 签名，ZJU Learning Assistant (aka. ZLA) 没有签�
 
 如需更改下载或同步课件的路径，您可以进入 **设置** 页面进行修改。
 
+### 通过 MCP 查询与下载课件
+
+在 ZLA 中登录并开启 **下次自动登录** 后，可在支持 MCP 的本机客户端中将 `zju-learning-assistant --mcp` 配置为 `stdio` 服务。该模式复用已保存的登录凭据与下载目录设置，可查询学在浙大课程与课件列表并下载指定课件，遇到本地已有同名文件时直接跳过而不覆盖。
+
 ### 下载智云课堂课件
 
 ![Classroom Page](assets/classroom.png)

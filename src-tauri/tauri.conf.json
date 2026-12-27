@@ -64,6 +64,10 @@
         {
           "name": "debug",
           "short": "d"
+        },
+        {
+          "name": "mcp",
+          "description": "Run the stdio MCP server"
         }
       ],
       "subcommands": {}

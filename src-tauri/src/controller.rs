@@ -14,7 +14,13 @@ use log::{debug, info};
 use percent_encoding::percent_decode_str;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
-use std::{collections::HashSet, fs, path::Path, process::Command, sync::Arc};
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::Arc,
+};
 #[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
@@ -473,17 +479,37 @@ pub async fn resolve_course_folders(
     Ok(courses
         .iter()
         .map(|course| {
-            Path::new(&config.save_path)
-                .join(course_folder_name(
-                    &config.course_folder_format,
-                    &course.course_name,
-                    &course.teacher_name,
-                    &course.term_name,
-                ))
-                .to_string_lossy()
-                .into_owned()
+            course_dir(
+                &config,
+                &course.course_name,
+                &course.teacher_name,
+                &course.term_name,
+            )
+            .to_string_lossy()
+            .into_owned()
         })
         .collect())
+}
+
+pub(crate) fn course_dir(config: &Config, name: &str, teacher: &str, term: &str) -> PathBuf {
+    Path::new(&config.save_path).join(course_folder_name(
+        &config.course_folder_format,
+        name,
+        teacher,
+        term,
+    ))
+}
+
+pub(crate) fn is_downloaded(config: &Config, upload: &Upload) -> bool {
+    course_dir(
+        config,
+        &upload.course_name,
+        &upload.teacher_name,
+        &upload.term_name,
+    )
+    .join(sanitize_file_name(&upload.file_name))
+    .metadata()
+    .is_ok_and(|metadata| metadata.is_file() && metadata.len() == upload.size)
 }
 
 #[tauri::command]
@@ -495,10 +521,23 @@ pub async fn get_uploads_list(
 ) -> Result<Vec<Upload>, String> {
     info!("get_uploads_list: {}", sync_upload);
     let zju_assist = state.lock().await.clone();
+    let courses = courses.as_array().ok_or("课程列表格式无效")?;
+    let mut all_uploads = course_uploads(&zju_assist, courses).await?;
+    if sync_upload {
+        let config = config.lock().await.clone();
+        all_uploads.retain(|upload| !is_downloaded(&config, upload));
+    }
+    Ok(all_uploads)
+}
+
+pub(crate) async fn course_uploads(
+    zju_assist: &ZjuAssist,
+    courses: &[Value],
+) -> Result<Vec<Upload>, String> {
     let mut all_uploads = Vec::new();
     let mut tasks: Vec<JoinHandle<Result<Vec<Upload>, String>>> = Vec::new();
-    for course in courses.as_array().unwrap() {
-        let course_id = course["id"].as_i64().unwrap();
+    for course in courses {
+        let course_id = course["id"].as_i64().ok_or("缺少课程编号")?;
         let course_name = course["name"]
             .as_str()
             .unwrap_or_default()
@@ -532,9 +571,9 @@ pub async fn get_uploads_list(
                 .await
                 .map_err(|err| err.to_string())?;
             for upload in activities_uploads {
-                let id = upload["id"].as_i64().unwrap();
-                let reference_id = upload["reference_id"].as_i64().unwrap();
-                let file_name = upload["name"].as_str().unwrap().to_string();
+                let id = upload["id"].as_i64().ok_or("缺少课件编号")?;
+                let reference_id = upload["reference_id"].as_i64().ok_or("缺少课件引用编号")?;
+                let file_name = upload["name"].as_str().ok_or("缺少课件名称")?.to_string();
                 let size = upload["size"].as_u64().unwrap_or(1000);
                 debug!(
                     "get_uploads_list: uploads - {} {} {} {}",
@@ -562,23 +601,6 @@ pub async fn get_uploads_list(
     for task in tasks {
         let uploads = task.await.map_err(|err| err.to_string())??;
         all_uploads.extend(uploads);
-    }
-
-    if sync_upload {
-        let config = config.lock().await.clone();
-        all_uploads.retain(|upload| {
-            let filepath = Path::new(&config.save_path)
-                .join(course_folder_name(
-                    &config.course_folder_format,
-                    &upload.course_name,
-                    &upload.teacher_name,
-                    &upload.term_name,
-                ))
-                .join(sanitize_file_name(&upload.file_name));
-            !filepath
-                .metadata()
-                .is_ok_and(|metadata| metadata.is_file() && metadata.len() == upload.size)
-        });
     }
 
     Ok(all_uploads)
@@ -613,6 +635,28 @@ pub async fn start_download_upload(
                 },
             );
         };
+    let client = zju_assist.lock().await.clone();
+    let result = transfer_upload(
+        &client,
+        &upload,
+        Path::new(&path),
+        sync_upload,
+        &download_state,
+        emit,
+    )
+    .await;
+    state.remove(&id);
+    result.map(|_| ())
+}
+
+pub(crate) async fn transfer_upload(
+    client: &ZjuAssist,
+    upload: &Upload,
+    dir: &Path,
+    sync_upload: bool,
+    download_state: &CancellationToken,
+    emit: impl Fn(&str, &str, u64, u64, &str, Option<String>),
+) -> Result<Option<(PathBuf, bool)>, String> {
     let mut file_name = sanitize_file_name(&upload.file_name);
     let mut current_size = 0;
     let mut total_size = 0;
@@ -621,7 +665,6 @@ pub async fn start_download_upload(
             biased;
             _ = download_state.cancelled() => return Ok(None),
             result = async {
-                let client = zju_assist.lock().await.clone();
                 match client.get_uploads_response(upload.id, upload.reference_id).await {
                     Ok(response) => Ok((response, false)),
                     Err(_) if upload.allow_private_wps_office_view => {
@@ -629,12 +672,12 @@ pub async fn start_download_upload(
 
                         let activity_id = upload.activity_id
                             .ok_or("缺少课件所属活动，请刷新课件列表后重试")?;
-                        match download(&client, upload.id, activity_id, DownloadMode::Original).await {
+                        match download(client, upload.id, activity_id, DownloadMode::Original).await {
                             Ok(response) => Ok((response, false)),
                             Err(_) => {
                                 let preview_name = sanitize_file_name(&format!("{}.preview.pdf", upload.file_name));
                                 emit("downloading", &preview_name, 0, 0, "正在导出预览版 PDF", None);
-                                let response = download(&client, upload.id, activity_id, DownloadMode::PreviewPdf)
+                                let response = download(client, upload.id, activity_id, DownloadMode::PreviewPdf)
                                     .await
                                     .map_err(|error| error.to_string())?;
                                 Ok((response, true))
@@ -667,7 +710,6 @@ pub async fn start_download_upload(
         file_name = sanitize_file_name(&name);
         let response_length = response.content_length();
         total_size = response_length.unwrap_or(if is_preview { 0 } else { upload.size });
-        let dir = Path::new(&path);
         let filepath = dir.join(&file_name);
 
         if download_state.is_cancelled() {
@@ -678,7 +720,7 @@ pub async fn start_download_upload(
             && filepath.metadata().is_ok_and(|metadata| metadata.is_file() && metadata.len() == total_size)
         {
             current_size = total_size;
-            return Ok(Some((filepath, completion_message)));
+            return Ok(Some((filepath, completion_message, is_preview)));
         }
 
         fs::create_dir_all(dir).map_err(|error| error.to_string())?;
@@ -725,7 +767,7 @@ pub async fn start_download_upload(
             return Ok(None);
         }
         match streamed {
-            Ok(true) => Ok(Some((filepath, completion_message))),
+            Ok(true) => Ok(Some((filepath, completion_message, is_preview))),
             Ok(false) => {
                 let _ = tokio::fs::remove_file(&filepath).await;
                 Ok(None)
@@ -738,9 +780,8 @@ pub async fn start_download_upload(
     }
     .await;
 
-    state.remove(&id);
     match result {
-        Ok(Some((path, message))) => {
+        Ok(Some((path, message, is_preview))) => {
             emit(
                 "done",
                 &file_name,
@@ -749,7 +790,7 @@ pub async fn start_download_upload(
                 message,
                 Some(path.to_string_lossy().into_owned()),
             );
-            Ok(())
+            Ok(Some((path, is_preview)))
         }
         Ok(None) => {
             emit(
@@ -760,7 +801,7 @@ pub async fn start_download_upload(
                 "已取消",
                 None,
             );
-            Ok(())
+            Ok(None)
         }
         Err(error) => {
             emit("failed", &file_name, current_size, total_size, &error, None);
