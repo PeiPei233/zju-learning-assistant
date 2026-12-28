@@ -317,6 +317,29 @@ pub(crate) fn validate_todo_export(location: &str, todos: &[Value]) -> Result<()
     }
 }
 
+pub(crate) fn todo_url(todo: &Value) -> Option<String> {
+    if let Some(url) = todo["url"].as_str().map(str::trim).filter(|url| !url.is_empty()) {
+        return Some(url.to_string());
+    }
+    if todo["source"].as_str() == Some("manual") {
+        return None;
+    }
+    let course_id = todo["course_id"].as_i64()?;
+    let id = todo["id"].as_i64()?;
+    Some(format!(
+        "https://courses.zju.edu.cn/course/{course_id}/learning-activity#/{id}?view=scores"
+    ))
+}
+
+fn ics_escape(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('\r', "")
+        .replace('\n', "\\n")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+}
+
 pub(crate) fn todos_by_deadline(todos: &[Value]) -> (Vec<(DateTime<Utc>, &Value)>, Vec<&Value>) {
     let mut dated = Vec::new();
     let mut undated = Vec::new();
@@ -353,20 +376,22 @@ pub fn export_todo_ics(
             continue;
         };
         let end_time = deadline.format("%Y%m%dT%H%M%SZ");
-        let course_name = todo["course_name"].as_str().unwrap();
-        let title = todo["title"].as_str().unwrap();
-        let url = format!(
-            "https://courses.zju.edu.cn/course/{}/learning-activity#/{}?view=scores",
-            todo["course_id"].as_i64().unwrap(),
-            todo["id"].as_i64().unwrap()
-        );
+        let course_name = todo["course_name"].as_str().unwrap_or("");
+        let title = todo["title"].as_str().unwrap_or("未命名待办");
+        let description = match todo["note"].as_str().map(str::trim).filter(|note| !note.is_empty()) {
+            Some(note) if course_name.is_empty() => note.to_string(),
+            Some(note) => format!("{course_name}\n\n{note}"),
+            None => course_name.to_string(),
+        };
 
         writeln!(ics_file, "BEGIN:VEVENT")?;
         writeln!(ics_file, "DTSTART:{}", end_time)?;
         writeln!(ics_file, "DTEND:{}", end_time)?;
-        writeln!(ics_file, "SUMMARY:{}", title)?;
-        writeln!(ics_file, "DESCRIPTION:{}", course_name)?;
-        writeln!(ics_file, "URL:{}", url)?;
+        writeln!(ics_file, "SUMMARY:{}", ics_escape(title))?;
+        writeln!(ics_file, "DESCRIPTION:{}", ics_escape(&description))?;
+        if let Some(url) = todo_url(todo) {
+            writeln!(ics_file, "URL:{}", ics_escape(&url))?;
+        }
 
         // add alarm 1 hour before the event
         writeln!(ics_file, "BEGIN:VALARM")?;
@@ -375,7 +400,8 @@ pub fn export_todo_ics(
         writeln!(
             ics_file,
             "DESCRIPTION:距离 {} 的 {} 截止仅剩 1 小时",
-            course_name, title
+            ics_escape(course_name),
+            ics_escape(title)
         )?;
         writeln!(ics_file, "END:VALARM")?;
 
@@ -560,13 +586,9 @@ pub async fn export_todo_to_destination(
             .map_err(|error| error.to_string())?;
 
         for (end_time, todo) in dated {
-            let course_name = todo["course_name"].as_str().unwrap();
-            let title = todo["title"].as_str().unwrap();
-            let url = format!(
-                "https://courses.zju.edu.cn/course/{}/learning-activity#/{}?view=scores",
-                todo["course_id"].as_i64().unwrap(),
-                todo["id"].as_i64().unwrap()
-            );
+            let course_name = todo["course_name"].as_str().unwrap_or("");
+            let title = todo["title"].as_str().unwrap_or("未命名待办");
+            let url = todo_url(todo).unwrap_or_default();
 
             let mut use_apple_script = true;
             if location == "calendar" {
@@ -601,13 +623,9 @@ pub async fn export_todo_to_destination(
         if location == "reminder" {
             // add those with no end time to reminder
             for todo in undated {
-                let course_name = todo["course_name"].as_str().unwrap();
-                let title = todo["title"].as_str().unwrap();
-                let url = format!(
-                    "https://courses.zju.edu.cn/course/{}/learning-activity#/{}?view=scores",
-                    todo["course_id"].as_i64().unwrap(),
-                    todo["id"].as_i64().unwrap()
-                );
+                let course_name = todo["course_name"].as_str().unwrap_or("");
+                let title = todo["title"].as_str().unwrap_or("未命名待办");
+                let url = todo_url(todo).unwrap_or_default();
 
                 let res = Command::new("osascript")
                     .arg(&script_path)

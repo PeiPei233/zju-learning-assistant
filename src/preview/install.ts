@@ -1,5 +1,5 @@
 import { setPreviewBackend } from '../bridge';
-import type { ClassroomCourse, LearningCourse } from '../model';
+import type { ClassroomCourse, LearningCourse, TodoItem } from '../model';
 import { academicYears, semesters, learningCourseMetadata, courses, uploads, subjects, classroomCourses, classroomSubjects, scores, makePreviewScores, makePreviewTodos, defaultConfig } from './fixtures';
 
 const previewPathComponent = (name: string) => name.replace(/[<>:"/\\|?*\p{Cc}]/gu, '_').trimStart().replace(/[\s.]+$/u, '');
@@ -32,6 +32,7 @@ export function installPreview() {
   let previewUsername = '3210000000';
   let previewAutoLogin = true;
   const previewTodos = makePreviewTodos();
+  let manualTodos: TodoItem[] = [];
   const nearDeadline = new Date(Date.now() + 10 * 60000).toISOString();
   const downloads = new Map<string, () => void>();
   const listeners = new Map<string, Set<(event: any) => void>>();
@@ -144,6 +145,51 @@ export function installPreview() {
       case 'sync_todo_once': {
         const scenario = new URLSearchParams(window.location.search).get('todos');
         return scenario === 'empty' ? [] : structuredClone(scenario === 'due' ? [{ ...previewTodos[0], end_time: nearDeadline }] : previewTodos);
+      }
+      case 'get_manual_todos': return structuredClone(manualTodos);
+      case 'create_manual_todo': {
+        const input = args.todo;
+        const title = String(input?.title ?? '').trim();
+        const courseName = String(input?.courseName ?? '').trim();
+        if (!title) throw new Error('请输入待办标题');
+        manualTodos = [...manualTodos, {
+          id: `manual-preview-${Date.now()}`,
+          course_id: `manual:${courseName}`,
+          title,
+          course_name: courseName,
+          end_time: input?.endTime || null,
+          note: String(input?.note ?? '').trim(),
+          completed: false,
+          source: 'manual',
+          url: null,
+        }];
+        return structuredClone(manualTodos);
+      }
+      case 'update_manual_todo': {
+        const input = args.todo;
+        const title = String(input?.title ?? '').trim();
+        const courseName = String(input?.courseName ?? '').trim();
+        if (!title) throw new Error('请输入待办标题');
+        if (!manualTodos.some(todo => todo.id === args.id)) throw new Error('未找到该手动待办');
+        manualTodos = manualTodos.map(todo => todo.id === args.id ? {
+          ...todo,
+          course_id: `manual:${courseName}`,
+          title,
+          course_name: courseName,
+          end_time: input?.endTime || null,
+          note: String(input?.note ?? '').trim(),
+        } : todo);
+        return structuredClone(manualTodos);
+      }
+      case 'set_manual_todo_completed': {
+        if (!manualTodos.some(todo => todo.id === args.id)) throw new Error('未找到该手动待办');
+        manualTodos = manualTodos.map(todo => todo.id === args.id ? { ...todo, completed: Boolean(args.completed) } : todo);
+        return structuredClone(manualTodos);
+      }
+      case 'delete_manual_todo': {
+        if (!manualTodos.some(todo => todo.id === args.id)) throw new Error('未找到该手动待办');
+        manualTodos = manualTodos.filter(todo => todo.id !== args.id);
+        return structuredClone(manualTodos);
       }
       case 'get_range_subs': return structuredClone(subjects
         .filter(item => item.sub_name.slice(0, 10) >= args.startAt && item.sub_name.slice(0, 10) <= args.endAt));

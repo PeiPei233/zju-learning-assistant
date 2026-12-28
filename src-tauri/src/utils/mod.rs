@@ -6,6 +6,7 @@ pub use common::*;
 pub mod macos;
 
 pub mod config_store;
+pub mod manual_todo_store;
 pub mod dingtalk;
 #[cfg(target_os = "linux")]
 pub mod linux_chrome;

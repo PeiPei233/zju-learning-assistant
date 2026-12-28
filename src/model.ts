@@ -137,4 +137,15 @@ export interface TodoItem {
   title: string;
   course_name: string;
   end_time: string | null;
+  source?: 'zju' | 'manual';
+  note?: string;
+  url?: string | null;
+  completed?: boolean;
+}
+
+export interface ManualTodoInput {
+  title: string;
+  courseName: string;
+  endTime: string | null;
+  note: string;
 }

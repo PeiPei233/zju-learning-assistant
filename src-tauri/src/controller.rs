@@ -1,6 +1,7 @@
 use crate::model::{ClassroomCourse, Config, CourseInfo, Progress, Subject, Upload, VersionInfo};
 use crate::utils::{
     classroom_paths, course_folder_name, export_todo_to_destination, images_to_pdf,
+    manual_todo_store::{ManualTodoInput, ManualTodoStore},
     normalize_llm_api_url, sanitize_file_name, save_subtitle, summarize_subtitle,
     todos_by_deadline, validate_todo_export,
 };
@@ -340,6 +341,45 @@ pub async fn sync_todo_once(
         .unwrap();
 
     Ok(todo_list)
+}
+
+#[tauri::command]
+pub fn get_manual_todos(state: State<'_, ManualTodoStore>) -> Result<Vec<Value>, String> {
+    state.list_values()
+}
+
+#[tauri::command]
+pub fn create_manual_todo(
+    state: State<'_, ManualTodoStore>,
+    todo: ManualTodoInput,
+) -> Result<Vec<Value>, String> {
+    state.create(todo)
+}
+
+#[tauri::command]
+pub fn update_manual_todo(
+    state: State<'_, ManualTodoStore>,
+    id: String,
+    todo: ManualTodoInput,
+) -> Result<Vec<Value>, String> {
+    state.update(&id, todo)
+}
+
+#[tauri::command]
+pub fn set_manual_todo_completed(
+    state: State<'_, ManualTodoStore>,
+    id: String,
+    completed: bool,
+) -> Result<Vec<Value>, String> {
+    state.set_completed(&id, completed)
+}
+
+#[tauri::command]
+pub fn delete_manual_todo(
+    state: State<'_, ManualTodoStore>,
+    id: String,
+) -> Result<Vec<Value>, String> {
+    state.delete(&id)
 }
 
 #[tauri::command]
