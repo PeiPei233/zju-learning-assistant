@@ -21,6 +21,7 @@ use tauri_plugin_log::{Target, TargetKind};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
 use utils::config_store;
+use utils::manual_todo_store;
 use zju_assist::ZjuAssist;
 
 #[tauri::command]
@@ -236,6 +237,12 @@ pub fn run() {
                 Err(error) => log::error!("Failed to load settings: {error}"),
             }
             app.manage(config_store);
+            app.manage(manual_todo_store::ManualTodoStore::new(
+                app.path()
+                    .app_config_dir()
+                    .map(|dir| dir.join("manual_todos.json"))
+                    .map_err(|e| e.to_string()),
+            ));
             app.manage(utils::app_update::AppUpdateState::default());
             let config_state = Arc::new(Mutex::new(config));
 
@@ -370,6 +377,11 @@ pub fn run() {
             controller::check_login,
             controller::logout,
             controller::sync_todo_once,
+            controller::get_manual_todos,
+            controller::create_manual_todo,
+            controller::update_manual_todo,
+            controller::set_manual_todo_completed,
+            controller::delete_manual_todo,
             controller::export_todo,
             controller::connect_caldav,
             controller::export_caldav,

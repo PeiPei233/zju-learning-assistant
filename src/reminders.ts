@@ -5,11 +5,12 @@ export const reminderOptions = [15, 30, 60, 120, 1440];
 export const reminderLabel = (minutes: number) => minutes >= 1440 ? `${minutes / 1440} 天` : minutes >= 60 ? `${minutes / 60} 小时` : `${minutes} 分钟`;
 export function todoReminderMessage(item: Pick<TodoItem, 'course_name' | 'title' | 'end_time'>, point: number) {
   const title = `待办截止提醒 · ${reminderLabel(point)}`;
-  const body = `${item.course_name} · ${item.title}\n截止：${dayjs(item.end_time).format('YYYY-MM-DD HH:mm')}`;
+  const body = `${item.course_name ? `${item.course_name} · ` : ''}${item.title}\n截止：${dayjs(item.end_time).format('YYYY-MM-DD HH:mm')}`;
   return { title, body, text: `### ${title}\n${body}` };
 }
 
 export function dueReminder(item: TodoItem, minutes: readonly number[], now = Date.now()) {
+  if (item.completed) return null;
   const deadline = item.end_time ? dayjs(item.end_time).valueOf() : NaN;
   const remaining = deadline - now;
   if (!Number.isFinite(deadline) || remaining <= 0) return null;

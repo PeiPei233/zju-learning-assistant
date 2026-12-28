@@ -25,7 +25,7 @@
   border-radius: 9px;
   color: var(--muted);
   cursor: pointer;
-  font-size: 19px;
+  font-size: var(--icon-size-lg);
   display: grid;
   place-items: center;
 }

@@ -48,12 +48,17 @@
 .settings-about { margin-top: 20px; text-align: center; color: var(--muted); font-size: var(--font-size-sm); line-height: 20px; }
 .settings-about p { margin: 4px 0 0; }
 .settings-card .settings-extension-control { width: 240px; max-width: 100%; }
+.settings-font-size-control { flex-shrink: 0; }
+.settings-font-size-control .ant-segmented-item-label { min-width: 52px; }
 .settings-grouped { container-type: inline-size; }
 @container (max-width: 480px) {
   .settings-card > .ant-card-body { padding-inline: 14px; }
   .settings-card .setting-field { flex-wrap: wrap; gap: 12px; }
   .settings-card .setting-field:has(.settings-extension-control) { flex-direction: column; align-items: stretch; }
   .settings-card .settings-extension-control { width: 100%; }
+  .settings-font-size-control { width: 100%; }
+  .settings-font-size-control .ant-segmented-group { display: flex; }
+  .settings-font-size-control .ant-segmented-item { flex: 1; }
   .settings-inline .llm-settings-body .setting-field:not(.setting-field-stacked) { grid-template-columns: 110px minmax(0, 1fr); gap: 12px; }
   .settings-inline .llm-model-control { flex-wrap: wrap; }
   .settings-inline .llm-temperature { grid-template-columns: minmax(0, 1fr) 64px; gap: 8px; }

@@ -1,4 +1,4 @@
-use super::validate_todo_export;
+use super::{todo_url, validate_todo_export};
 use crate::model::Config;
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
@@ -486,12 +486,13 @@ fn fields(todo: &Value, component: &str) -> Result<Vec<String>> {
             "LOCATION:{}",
             escape(todo["course_name"].as_str().unwrap_or(""))
         ),
-        format!(
-            "URL:https://courses.zju.edu.cn/course/{}/learning-activity#/{}?view=scores",
-            url::form_urlencoded::byte_serialize(course.as_bytes()).collect::<String>(),
-            url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>()
-        ),
     ];
+    if let Some(url) = todo_url(todo) {
+        fields.push(format!("URL:{url}"));
+    }
+    if let Some(note) = todo["note"].as_str().map(str::trim).filter(|note| !note.is_empty()) {
+        fields.push(format!("DESCRIPTION:{}", escape(note)));
+    }
     if let Some(deadline) = todo["end_time"].as_str() {
         let date = DateTime::parse_from_rfc3339(deadline)
             .map_err(|_| anyhow!("待办截止时间格式不正确"))?

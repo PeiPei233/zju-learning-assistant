@@ -6,11 +6,11 @@
 /* Match the specificity of Ant Design's closable and icon variants. */
 .ant-notification .ant-notification-notice.desktop-notice .ant-notification-notice-title { margin: 0; padding: 0 26px 0 0; font-size: var(--font-size-base); font-weight: 600; line-height: 1.5; color: var(--text); }
 .ant-notification .ant-notification-notice.desktop-notice .ant-notification-notice-description { margin: 0; padding: 0 26px 0 0; font-size: var(--font-size-sm); line-height: 19px; color: var(--muted); overflow-wrap: anywhere; max-height: min(40vh, 240px); overflow-y: auto; }
-.ant-notification .desktop-notice .ant-notification-notice-icon { margin: 2px 0 0; font-size: 16px; width: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.ant-notification .desktop-notice .ant-notification-notice-icon { margin: 2px 0 0; font-size: var(--icon-size-md); width: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
 .ant-notification .desktop-notice-success .ant-notification-notice-icon { color: var(--notice-success); }
 .ant-notification .desktop-notice-error .ant-notification-notice-icon { color: var(--notice-error); }
 .ant-notification .desktop-notice-warning .ant-notification-notice-icon { color: var(--notice-warning); }
-.ant-notification .desktop-notice .ant-notification-notice-close { top: 13px; inset-inline-end: 12px; width: 24px; height: 24px; font-size: 12px; border-radius: 6px; color: var(--muted); }
+.ant-notification .desktop-notice .ant-notification-notice-close { top: 13px; inset-inline-end: 12px; width: 24px; height: 24px; font-size: var(--icon-size-sm); border-radius: 6px; color: var(--muted); }
 .ant-notification .desktop-notice .ant-notification-notice-close:hover { background: var(--notice-hover); color: var(--text); }
 .ant-notification .desktop-notice .ant-notification-notice-actions { float: none; display: flex; align-items: center; gap: 6px; margin: 9px 0 -3px 23px; }
 .ant-notification .desktop-notice .ant-notification-notice-actions :is(.action-button, .ant-btn) { height: 28px; padding: 0 6px; border: 0; background: transparent; box-shadow: none; font-size: var(--font-size-sm); font-weight: 500; color: var(--text); }

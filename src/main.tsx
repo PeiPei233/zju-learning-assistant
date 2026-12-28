@@ -25,20 +25,22 @@ import './design/scrollbars.css'
 import './design/scroll-affordance.css'
 import './components/ResourceList.css'
 import './pages/Todo/todo.css'
-import type { Config } from './model';
+import { DEFAULT_FONT_SIZE, type Config, type FontSize } from './model';
 import { ConfigProvider as AppConfigProvider, useConfig } from './context/ConfigContext'
 import { DownloadProvider } from './context/DownloadContext'
 
 const ControlsPreview = import.meta.env.DEV && import.meta.env.VITE_UI_PREVIEW === 'true'
   ? lazy(() => import('./preview/ControlsPreview')) : null;
 
-function ConfigTheme({ onChange }: { onChange: (theme: Config['theme']) => void }) {
+type AppliedAppearance = { theme: Config['theme']; fontSize: FontSize };
+
+function ConfigAppearance({ onChange }: { onChange: (appearance: AppliedAppearance) => void }) {
   const { config, ready, loadingConfig } = useConfig();
   useLayoutEffect(() => {
     // Also release startup when both the disk read and runtime fallback fail,
     // so the existing error and retry UI remains available.
-    if (ready || !loadingConfig) onChange(config.theme);
-  }, [config.theme, ready, loadingConfig, onChange]);
+    if (ready || !loadingConfig) onChange({ theme: config.theme, fontSize: config.font_size });
+  }, [config.theme, config.font_size, ready, loadingConfig, onChange]);
   return null;
 }
 
@@ -67,11 +69,12 @@ export function Main() {
   const systemDarkMode = useMediaQuery({
     query: '(prefers-color-scheme: dark)'
   })
-  const [appearance, setAppearance] = useState<Config['theme'] | null>(null);
-  const isDarkMode = appearance === 'dark' || (appearance === 'system' && systemDarkMode);
+  const [appearance, setAppearance] = useState<AppliedAppearance | null>(null);
+  const appliedTheme = appearance?.theme ?? null;
+  const isDarkMode = appliedTheme === 'dark' || (appliedTheme === 'system' && systemDarkMode);
   useLayoutEffect(() => {
-    if (appearance !== null) document.documentElement.dataset.theme = isDarkMode ? 'dark' : 'light';
-  }, [appearance, isDarkMode]);
+    if (appliedTheme !== null) document.documentElement.dataset.theme = isDarkMode ? 'dark' : 'light';
+  }, [appliedTheme, isDarkMode]);
 
 
   useEffect(() => {
@@ -90,12 +93,12 @@ export function Main() {
   }, [])
 
   useEffect(() => {
-    if (appearance === null || !isTauri()) return;
+    if (appliedTheme === null || !isTauri()) return;
     let disposed = false;
     // Apply both the native material and custom chrome before revealing the
     // first frame. Hidden WebViews may suspend requestAnimationFrame.
     void (async () => {
-      await getCurrentWindow().setTheme(appearance === 'system' ? null : appearance).catch(console.error);
+      await getCurrentWindow().setTheme(appliedTheme === 'system' ? null : appliedTheme).catch(console.error);
       if (disposed) return;
       if (/Win|Linux/.test(navigator.platform)) {
         await invoke('set_window_chrome_theme', { dark: isDarkMode }).catch(console.error);
@@ -109,9 +112,9 @@ export function Main() {
       await invoke('show_main_window');
     })().catch(console.error);
     return () => { disposed = true; };
-  }, [appearance, isDarkMode]);
+  }, [appliedTheme, isDarkMode]);
 
-  const controls = createControlTheme(isDarkMode);
+  const controls = createControlTheme(isDarkMode, appearance?.fontSize ?? DEFAULT_FONT_SIZE);
   const notificationConfig = useMemo(() => ({
     placement: 'topRight' as const,
     top: Math.max(12, 56 - nativeHeaderHeight),
@@ -130,7 +133,7 @@ export function Main() {
       <AntApp notification={notificationConfig}>
         <NotificationProvider>
           <AppConfigProvider>
-            <ConfigTheme onChange={setAppearance} />
+            <ConfigAppearance onChange={setAppearance} />
             {appearance !== null && <DownloadProvider>
               {ControlsPreview && new URLSearchParams(location.search).has('controls')
                 ? <Suspense fallback={null}><ControlsPreview /></Suspense> : <App />}

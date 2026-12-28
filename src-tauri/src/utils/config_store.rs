@@ -100,6 +100,9 @@ fn validate(config: &Config) -> Result<(), String> {
     if !["system", "light", "dark"].contains(&config.theme.as_str()) {
         return Err("无效的外观模式".into());
     }
+    if ![14, 16, 18, 20].contains(&config.font_size) {
+        return Err("无效的字体大小".into());
+    }
     if ![
         "course",
         "course_teacher",

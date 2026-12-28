@@ -4,11 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import { invoke, listen, isPermissionGranted, requestPermission, sendNotification } from '../bridge';
 import { useDesktopApp } from '../context/NotificationContext';
-import type { TodoItem } from '../model';
+import type { ManualTodoInput, TodoItem } from '../model';
 
 function todoSnapshot(items: TodoItem[]) {
   return JSON.stringify(items.map(item => JSON.stringify([
-    String(item.course_id), String(item.id), item.title, item.course_name, item.end_time,
+    String(item.course_id), String(item.id), item.title, item.course_name, item.end_time, item.source, item.note, item.completed,
   ])).sort());
 }
 
@@ -21,8 +21,13 @@ export function useTodos() {
   const [items, setItems] = useState<TodoItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [manualSaving, setManualSaving] = useState(false);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [manualError, setManualError] = useState<string | null>(null);
   const [lastSync, setLastSync] = useState<string | null>(null);
+  const remoteItems = useRef<TodoItem[]>([]);
+  const manualItems = useRef<TodoItem[]>([]);
+  const manualRequestGeneration = useRef(0);
   const latest = useRef<TodoItem[]>([]);
   const snapshot = useRef<string | null>(null);
   const consecutiveFailures = useRef(0);
@@ -32,6 +37,29 @@ export function useTodos() {
   useEffect(() => () => { exportGeneration.current += 1; }, []);
   const generation = useRef(0);
   const ledger = useRef(new ReminderLedger());
+
+  const publish = useCallback(() => {
+    const merged = [
+      ...remoteItems.current.map(item => ({ ...item, source: item.source ?? 'zju' as const })),
+      ...manualItems.current,
+    ];
+    latest.current = merged;
+    setItems(merged);
+  }, []);
+
+  const loadManualTodos = useCallback(async () => {
+    const run = ++manualRequestGeneration.current;
+    try {
+      const result = await invoke<TodoItem[]>('get_manual_todos');
+      if (run !== manualRequestGeneration.current) return;
+      manualItems.current = result.map(item => ({ ...item, completed: item.completed ?? false, source: 'manual' as const }));
+      setManualError(null);
+      publish();
+    } catch (err) {
+      if (run !== manualRequestGeneration.current) return;
+      setManualError(String(err));
+    }
+  }, [publish]);
 
   const reminderFlights = useRef(new Set<string>());
 
@@ -104,43 +132,95 @@ export function useTodos() {
     const run = generation.current;
     if (request.foreground) setLoading(true);
     try {
-      const result = await invoke<TodoItem[]>('sync_todo_once');
+      const [result] = await Promise.all([
+        invoke<TodoItem[]>('sync_todo_once'),
+        loadManualTodos(),
+      ]);
       if (run !== generation.current) return;
-      const nextSnapshot = todoSnapshot(result);
+      const nextRemoteItems = result.map(item => ({ ...item, source: 'zju' as const }));
+      const nextSnapshot = todoSnapshot(nextRemoteItems);
       const changed = snapshot.current !== nextSnapshot;
       const notifyChange = !request.manual && snapshot.current !== null && changed;
       snapshot.current = nextSnapshot;
-      if (changed) {
-        latest.current = result;
-        setItems(result);
-      }
+      remoteItems.current = nextRemoteItems;
+      publish();
       consecutiveFailures.current = 0;
-      setError(null);
+      setRemoteError(null);
       notification.destroy('todo-refresh-error');
       setLastSync(dayjs().format('YYYY-MM-DD HH:mm:ss'));
-      if (notifyChange) notification.info({ title: '待办有更新', description: `当前共 ${result.length} 项待办。` });
-      checkReminders();
+      if (notifyChange) notification.info({ title: '待办有更新', description: `当前共 ${latest.current.length} 项待办。` });
       if (run === generation.current && request.manual) notification.success({ title: '待办刷新成功' });
     } catch (err) {
       if (run !== generation.current) return;
       consecutiveFailures.current += 1;
-      if (request.foreground || consecutiveFailures.current >= 2) setError(String(err));
+      if (request.foreground || consecutiveFailures.current >= 2) setRemoteError(String(err));
       if (request.manual) notification.error({ key: 'todo-refresh-error', title: '待办刷新失败', description: String(err) });
     } finally {
       if (run === generation.current) {
         inFlight.current = null;
         if (request.foreground) setLoading(false);
+        checkReminders();
       }
     }
-  }, [notification, checkReminders]);
+  }, [notification, checkReminders, loadManualTodos, publish]);
+
+  const saveManualTodo = useCallback(async (id: string | null, input: ManualTodoInput) => {
+    ++manualRequestGeneration.current;
+    setManualSaving(true);
+    try {
+      const result = await invoke<TodoItem[]>(id ? 'update_manual_todo' : 'create_manual_todo', id ? { id, todo: input } : { todo: input });
+      ++manualRequestGeneration.current;
+      manualItems.current = result.map(item => ({ ...item, completed: item.completed ?? false, source: 'manual' as const }));
+      setManualError(null);
+      publish();
+      checkReminders();
+    } finally {
+      setManualSaving(false);
+    }
+  }, [checkReminders, publish]);
+
+  const toggleManualTodoCompleted = useCallback(async (id: string, completed: boolean) => {
+    ++manualRequestGeneration.current;
+    setManualSaving(true);
+    try {
+      const result = await invoke<TodoItem[]>('set_manual_todo_completed', { id, completed });
+      ++manualRequestGeneration.current;
+      manualItems.current = result.map(item => ({ ...item, completed: item.completed ?? false, source: 'manual' as const }));
+      setManualError(null);
+      publish();
+      checkReminders();
+    } finally {
+      setManualSaving(false);
+    }
+  }, [checkReminders, publish]);
+
+  const deleteManualTodo = useCallback(async (id: string) => {
+    ++manualRequestGeneration.current;
+    setManualSaving(true);
+    try {
+      const result = await invoke<TodoItem[]>('delete_manual_todo', { id });
+      ++manualRequestGeneration.current;
+      manualItems.current = result.map(item => ({ ...item, completed: item.completed ?? false, source: 'manual' as const }));
+      setManualError(null);
+      publish();
+      checkReminders();
+    } finally {
+      setManualSaving(false);
+    }
+  }, [checkReminders, publish]);
 
   const exportTodos = useCallback(async (location: string, selection = latest.current, fromTray = false) => {
+    const exportSelection = selection.filter(item => !item.completed);
+    if (!exportSelection.length) {
+      notification.warning({ key: 'todo-export-empty', title: '暂无未完成待办可导出' });
+      return;
+    }
     if (exportInFlight.current) return;
     exportInFlight.current = true;
     const run = exportGeneration.current;
     setExporting(true);
     try {
-      const message = await invoke<string | null>(fromTray ? 'export_todo_from_tray' : location.startsWith('caldav_') ? 'export_caldav' : 'export_todo', { todoList: selection, location });
+      const message = await invoke<string | null>(fromTray ? 'export_todo_from_tray' : location.startsWith('caldav_') ? 'export_caldav' : 'export_todo', { todoList: exportSelection, location });
       if (run === exportGeneration.current) notification.destroy('todo-export-error');
       if (run === exportGeneration.current && !fromTray && message) notification.success({ title: '导出待办成功', description: message });
     }
@@ -171,6 +251,7 @@ export function useTodos() {
     const unlisten = listen<string>('export-todo', event => { void exportTodos(event.payload, latest.current, true); });
     return () => {
       generation.current = run + 1;
+      manualRequestGeneration.current += 1;
       inFlight.current = null;
       clearInterval(timer);
       clearInterval(reminderTimer);
@@ -178,5 +259,18 @@ export function useTodos() {
     };
   }, [refresh, exportTodos, checkReminders, ready]);
 
-  return { items, loading: ready ? loading : loadingConfig, exporting, error, configError: !ready ? loadError : null, lastSync, refresh, exportTodos };
+  return {
+    items,
+    loading: ready ? loading : loadingConfig,
+    exporting,
+    manualSaving,
+    error: remoteError || manualError,
+    configError: !ready ? loadError : null,
+    lastSync,
+    refresh,
+    exportTodos,
+    saveManualTodo,
+    toggleManualTodoCompleted,
+    deleteManualTodo,
+  };
 }
